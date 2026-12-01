@@ -210,17 +210,29 @@ def redo_import(db: Database, actor: Actor, batch_id: int) -> int:
             T.import_journal.c.batch_id == batch_id, T.import_journal.c.op == "delete")).scalar()
         entries = conn.execute(select(T.import_journal).where(
             T.import_journal.c.batch_id == batch_id, T.import_journal.c.op == "delete",
-            T.import_journal.c.at == last_undo)).all()
+            T.import_journal.c.at == last_undo).order_by(T.import_journal.c.record_id)).all()
+
+        def exists(table, record_id) -> bool:
+            return record_id is not None and conn.execute(
+                select(table.c.id).where(table.c.id == record_id)).first() is not None
+
         restored = 0
-        for e in entries:
+        for e in entries:  # oldest first, so a refund comes back after its purchase
             row = json.loads(e.before_json)
-            if conn.execute(select(T.transactions.c.id).where(T.transactions.c.id == row["id"])).first():
+            if exists(T.transactions, row["id"]):
                 continue
             for k in ("posted_on", "occurrence_date"):
                 if row.get(k):
                     row[k] = date.fromisoformat(row[k])
             for k in ("created_at", "updated_at"):
                 row[k] = datetime.fromisoformat(row[k])
+            # Links to records deleted since the undo are dropped rather than left dangling.
+            if not exists(T.transactions, row.get("refund_of")):
+                row["refund_of"] = None
+            if not exists(T.recurring_bills, row.get("recurring_id")):
+                row["recurring_id"], row["occurrence_date"] = None, None
+            if not exists(T.profiles, row.get("created_by")):
+                row["created_by"] = None
             conn.execute(insert(T.transactions).values(**row))
             conn.execute(insert(T.import_journal).values(batch_id=batch_id, table_name="transactions",
                                                          record_id=row["id"], op="restore",

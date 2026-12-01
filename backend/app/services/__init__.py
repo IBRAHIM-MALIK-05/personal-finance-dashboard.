@@ -15,7 +15,7 @@ demo_data     create the database, reset the demo budgets, clear a budget
 """
 from .accounts import (
     DEFAULT_LENS, add_note, authenticate, budget_details, coach_clients, count_accounts, create_account,
-    current_grant, delete_account, get_meta, get_prefs, is_demo_profile, set_meta, set_prefs, set_sharing,
+    current_grant, delete_account, demo_coach_id, get_meta, get_prefs, is_demo_profile, set_meta, set_prefs, set_sharing,
     update_budget_details,
 )
 from .core import (

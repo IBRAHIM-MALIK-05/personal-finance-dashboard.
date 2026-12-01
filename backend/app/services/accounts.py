@@ -6,7 +6,6 @@ Each new account gets its own private, empty personal budget.
 from __future__ import annotations
 
 import re
-import secrets
 from datetime import date
 
 from sqlalchemy import func, insert, select, update
@@ -58,7 +57,7 @@ def _starting_balance(form: dict, today: date, errors: dict) -> tuple[int, date 
     return balance, on
 
 
-def create_account(db: Database, form: dict, today: date) -> str:
+def create_account(db: Database, form: dict, today: date) -> int:
     """Create a profile, its personal budget and membership.  Returns the new profile id."""
     errors: dict[str, str] = {}
     name = sanitize_text(form.get("name", ""), 80).value
@@ -78,14 +77,13 @@ def create_account(db: Database, form: dict, today: date) -> str:
     if errors:
         raise ValidationFailed(errors, form)
 
-    profile_id = "u_" + secrets.token_hex(8)
     ts = now()
     with db.write() as conn:
         if conn.execute(select(T.profiles.c.id).where(T.profiles.c.email == email)).first():
             raise ValidationFailed({"email": "An account with this email already exists. Log in instead."}, form)
-        conn.execute(insert(T.profiles).values(
-            id=profile_id, display_name=name, role="owner", blurb="", email=email,
-            password_hash=generate_password_hash(password), is_demo=False, created_at=ts))
+        profile_id = conn.execute(insert(T.profiles).values(
+            display_name=name, role="owner", blurb="", email=email,
+            password_hash=generate_password_hash(password), is_demo=False, created_at=ts)).inserted_primary_key[0]
         ws_id = conn.execute(insert(T.workspaces).values(
             name=f"{name.split()[0]}’s budget"[:80], kind="personal", currency="PKR",
             opening_balance=balance, opening_date=opening_date, is_demo=False,
@@ -97,7 +95,7 @@ def create_account(db: Database, form: dict, today: date) -> str:
     return profile_id
 
 
-def authenticate(conn: Connection, email: str, password: str) -> str | None:
+def authenticate(conn: Connection, email: str, password: str) -> int | None:
     """Return the profile id for a correct email + password, otherwise None."""
     row = conn.execute(select(T.profiles.c.id, T.profiles.c.password_hash).where(
         T.profiles.c.email == normalise_email(email), ~T.profiles.c.is_demo)).first()
@@ -107,7 +105,9 @@ def authenticate(conn: Connection, email: str, password: str) -> str | None:
     return row.id if check_password_hash(row.password_hash, password) else None
 
 
-def is_demo_profile(conn: Connection, profile_id: str) -> bool:
+def is_demo_profile(conn: Connection, profile_id: int | None) -> bool:
+    if not isinstance(profile_id, int):
+        return False
     return bool(conn.execute(select(T.profiles.c.is_demo).where(T.profiles.c.id == profile_id)).scalar())
 
 
@@ -174,7 +174,7 @@ def count_accounts(conn: Connection) -> int:
 DEFAULT_LENS = {"owner": "summary", "manager": "standard", "coach": "detailed"}
 
 
-def get_prefs(conn: Connection, profile_id: str, role: str) -> dict:
+def get_prefs(conn: Connection, profile_id: int, role: str) -> dict:
     r = conn.execute(select(T.preferences).where(T.preferences.c.profile_id == profile_id)).first()
     if r:
         return dict(r._mapping)
@@ -182,7 +182,7 @@ def get_prefs(conn: Connection, profile_id: str, role: str) -> dict:
             "reduced_motion": "system", "horizon": 30}
 
 
-def set_prefs(db: Database, profile_id: str, role: str, **changes) -> dict:
+def set_prefs(db: Database, profile_id: int, role: str, **changes) -> dict:
     allowed = {"lens": ("summary", "standard", "detailed"), "theme": ("system", "light", "dark", "contrast"),
                "reduced_motion": ("system", "on", "off"), "horizon": (30, 60, 90)}
     with db.engine.begin() as conn:  # preferences still save during the storage-failure demo
@@ -214,7 +214,7 @@ def set_meta(db: Database, key: str, value: str) -> None:
             conn.execute(insert(T.meta).values(key=key, value=value))
 
 
-def coach_clients(conn: Connection, coach_id: str) -> list[dict]:
+def coach_clients(conn: Connection, coach_id: int) -> list[dict]:
     """For the demo coach's home page: the demo households, and whether each is shared."""
     rows = []
     for ws in conn.execute(select(T.workspaces).where(T.workspaces.c.kind == "household", T.workspaces.c.is_demo)):
@@ -227,20 +227,28 @@ def coach_clients(conn: Connection, coach_id: str) -> list[dict]:
     return rows
 
 
-def current_grant(conn: Connection, workspace_id: int, coach_id: str = "coach_sara") -> dict | None:
+def demo_coach_id(conn: Connection) -> int | None:
+    """The demo financial coach (the only profile a household can share with)."""
+    return conn.execute(select(T.profiles.c.id).where(
+        T.profiles.c.is_demo, T.profiles.c.role == "coach").order_by(T.profiles.c.id)).scalar()
+
+
+def current_grant(conn: Connection, workspace_id: int, coach_id: int | None = None) -> dict | None:
+    coach_id = coach_id or demo_coach_id(conn)
     r = conn.execute(select(T.sharing_grants).where(
         T.sharing_grants.c.workspace_id == workspace_id, T.sharing_grants.c.coach_id == coach_id,
         T.sharing_grants.c.revoked_at.is_(None))).first()
     return dict(r._mapping) if r else None
 
 
-def set_sharing(db: Database, actor: Actor, scope: str | None, coach_id: str = "coach_sara") -> None:
+def set_sharing(db: Database, actor: Actor, scope: str | None) -> None:
     """scope = 'summary' | 'full' | None (revoke).  Each change is a new grant
     record, so the history of consent is kept."""
     require(actor, "manage_sharing")
     if scope not in (None, "summary", "full"):
         raise ValidationFailed({"scope": "Choose what to share."})
     with db.write() as conn:
+        coach_id = demo_coach_id(conn)
         conn.execute(update(T.sharing_grants).where(
             T.sharing_grants.c.workspace_id == actor.workspace_id, T.sharing_grants.c.coach_id == coach_id,
             T.sharing_grants.c.revoked_at.is_(None)).values(revoked_at=now()))

@@ -1,62 +1,55 @@
 """Keep an existing database up to date when the app starts.
 
-1. ``upgrade_schema``  adds missing tables and columns, never touching existing data.
-   A new column must be optional (NULL) or have a server default (e.g. ``is_deleted`` 0);
-   anything else needs a deliberate migration and is reported instead of guessed.
-2. ``BACKFILL``        one-off data fixes that run right after a column is added.
+1. ``upgrade_v1``        converts a schema-1 database (text ids such as 'ayesha') to schema 2,
+   keeping all data; ``check_version`` then refuses any schema it can't convert.
+2. ``upgrade_schema``    adds missing tables and optional columns, never touching existing data.
+   A new column must be optional (NULL) or have a server default; anything else needs a
+   new ``SCHEMA_VERSION`` and is reported instead of guessed.
 3. ``install_admin_sql`` (MySQL only) creates the views and stored procedures in
    ``database/account_admin.sql`` that administrators use in MySQL Workbench.
 """
 from __future__ import annotations
 
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 
 from ..config import DATABASE_DIR
 from .connection import Database
-from .tables import metadata
+from .tables import SCHEMA_VERSION, meta, metadata
+from .upgrade_v1 import needs_upgrade, upgrade_v1_to_v2
 
 ADMIN_SQL = DATABASE_DIR / "account_admin.sql"
 
-# Run once, right after the column (or table) is added to an existing database, in this order.
-BACKFILL = {
-    # Accounts soft-deleted before the is_deleted flag existed only had deleted_at set.
-    "profiles.is_deleted": "UPDATE profiles SET is_deleted = 1 WHERE deleted_at IS NOT NULL",
-    "workspaces.is_deleted": "UPDATE workspaces SET is_deleted = 1 WHERE deleted_at IS NOT NULL",
-    # Record accounts that were soft-deleted before the deleted_accounts table existed.
-    "table deleted_accounts": (
-        "INSERT INTO deleted_accounts (profile_id, workspace_id, name, email, deleted_at) "
-        "SELECT p.id, MIN(m.workspace_id), p.display_name, p.deleted_email, COALESCE(p.deleted_at, CURRENT_TIMESTAMP) "
-        "FROM profiles p LEFT JOIN memberships m ON m.profile_id = p.id "
-        "WHERE p.is_deleted = 1 AND p.is_demo = 0 GROUP BY p.id, p.display_name, p.deleted_email, p.deleted_at"),
-}
 
-# Older versions created views with these names; the names are now real tables.
-REPLACED_VIEWS = ("deleted_accounts",)
+class OutdatedSchema(RuntimeError):
+    """The database was created by an incompatible older version of the app."""
 
 
-def _drop_replaced_views(db: Database) -> None:
-    if not db.is_mysql:
-        return
-    with db.engine.begin() as conn:
-        for name in REPLACED_VIEWS:
-            is_view = conn.execute(text(
-                "SELECT COUNT(*) FROM information_schema.VIEWS "
-                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :n"), {"n": name}).scalar()
-            if is_view:
-                conn.execute(text(f"DROP VIEW {name}"))
+def stored_version(db: Database) -> str | None:
+    with db.engine.connect() as c:
+        return c.execute(select(meta.c.value).where(meta.c.key == "schema_version")).scalar()
+
+
+def check_version(db: Database) -> None:
+    found = stored_version(db)
+    if found != SCHEMA_VERSION:
+        raise OutdatedSchema(
+            f"The database was made by a different version of the app (schema {found}, "
+            f"this version needs {SCHEMA_VERSION}). Rebuild it with `python run.py --reset` "
+            "(only this app's tables are rebuilt; real accounts in it would be lost)."
+        )
 
 
 def _column_ddl(db: Database, column) -> str:
     ddl = f"{column.name} {column.type.compile(dialect=db.engine.dialect)}"
     if column.server_default is not None:
-        ddl += f" DEFAULT {column.server_default.arg.text}"
+        default = column.server_default.arg
+        ddl += f" DEFAULT {getattr(default, 'text', None) or repr(str(default))}"
     return ddl + (" NULL" if column.nullable else " NOT NULL")
 
 
 def upgrade_schema(db: Database) -> list[str]:
     """Add what newer versions of ``tables.py`` define.
-    Returns e.g. ``["table deleted_accounts", "profiles.is_deleted"]``."""
-    _drop_replaced_views(db)
+    Returns e.g. ``["table coach_notes", "profiles.deleted_email"]``."""
     before = set(inspect(db.engine).get_table_names())
     metadata.create_all(db.engine)  # creates missing tables only
     existing = inspect(db.engine)
@@ -72,10 +65,6 @@ def upgrade_schema(db: Database) -> list[str]:
                                        "rebuild with `python run.py --reset` or migrate by hand.")
                 conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {_column_ddl(db, column)}"))
                 added.append(f"{table.name}.{column.name}")
-        # Backfills run after *every* column exists, since one may read another added just now.
-        for name, sql in BACKFILL.items():
-            if name in added:
-                conn.execute(text(sql))
     return added
 
 
@@ -114,7 +103,9 @@ def install_admin_sql(db: Database) -> int:
 
 def migrate(db: Database) -> list[str]:
     """Everything an existing database needs at start-up.  Returns what changed."""
-    changes = [f"added {c}" for c in upgrade_schema(db)]
+    changes = upgrade_v1_to_v2(db) if needs_upgrade(db) else []
+    check_version(db)
+    changes += [f"added {c}" for c in upgrade_schema(db)]
     try:
         install_admin_sql(db)
     except Exception as exc:  # the app works without the admin tools; say why they're missing

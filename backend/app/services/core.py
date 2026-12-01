@@ -66,7 +66,7 @@ ROLE_LABELS = {
 
 @dataclass
 class Actor:
-    profile_id: str
+    profile_id: int
     name: str
     role: str
     workspace_id: int
@@ -115,7 +115,7 @@ def list_demo_profiles(conn: Connection) -> list[dict]:
         select(T.profiles).where(T.profiles.c.is_demo).order_by(T.profiles.c.role))]
 
 
-def accessible_workspaces(conn: Connection, profile_id: str) -> list[dict]:
+def accessible_workspaces(conn: Connection, profile_id: int) -> list[dict]:
     """Workspaces a profile may open: memberships plus active coach grants."""
     out = []
     q = (select(T.workspaces, T.memberships.c.permission)
@@ -132,7 +132,9 @@ def accessible_workspaces(conn: Connection, profile_id: str) -> list[dict]:
     return out
 
 
-def make_actor(conn: Connection, profile_id: str, workspace_id: int | None) -> Actor | None:
+def make_actor(conn: Connection, profile_id: int, workspace_id: int | None) -> Actor | None:
+    if not isinstance(profile_id, int):  # e.g. a session cookie from the old text-id version
+        return None
     prof = conn.execute(select(T.profiles).where(T.profiles.c.id == profile_id)).first()
     if prof is None or prof.is_deleted:  # soft-deleted accounts can't act
         return None

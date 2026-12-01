@@ -1,7 +1,7 @@
 -- Soft-deleted accounts: views and procedures for MySQL Workbench. The app installs this file
 -- automatically on start-up. Soft-deleted ids are in the deleted_accounts table.
---   CALL restore_account('u_...');     undo a soft delete
---   CALL purge_account('u_...');       permanently delete one soft-deleted account and its data
+--   CALL restore_account(5);           undo a soft delete (5 = the profile_id from deleted_accounts)
+--   CALL purge_account(5);             permanently delete one soft-deleted account and its data
 --   CALL purge_deleted_accounts(30);   permanently delete all soft-deleted 30+ days ago (0 = all)
 
 CREATE OR REPLACE VIEW accounts_overview AS
@@ -15,10 +15,11 @@ WHERE p.is_demo = 0;
 
 CREATE OR REPLACE VIEW deleted_account_transactions AS
 SELECT p.id AS profile_id, p.deleted_email AS email, t.id AS transaction_id, t.posted_on, t.payee,
-       t.description, t.category_id, t.kind, t.amount / 100 AS amount_rupees
+       t.description, c.name AS category, t.kind, t.amount / 100 AS amount_rupees
 FROM profiles p
 JOIN memberships m ON m.profile_id = p.id
 JOIN transactions t ON t.workspace_id = m.workspace_id
+JOIN categories c ON c.id = t.category_id
 WHERE p.is_deleted = 1 AND p.is_demo = 0;
 
 DELIMITER $$
@@ -27,7 +28,7 @@ DELIMITER $$
 DROP PROCEDURE IF EXISTS purge_account_rows $$
 
 DROP PROCEDURE IF EXISTS restore_account $$
-CREATE PROCEDURE restore_account(IN p_profile_id VARCHAR(32))
+CREATE PROCEDURE restore_account(IN p_profile_id INT UNSIGNED)
 BEGIN
   DECLARE v_found INT DEFAULT 0;
   DECLARE v_email VARCHAR(254);
@@ -52,7 +53,7 @@ BEGIN
 END $$
 
 DROP PROCEDURE IF EXISTS purge_account $$
-CREATE PROCEDURE purge_account(IN p_profile_id VARCHAR(32))
+CREATE PROCEDURE purge_account(IN p_profile_id INT UNSIGNED)
 BEGIN
   DECLARE v_found INT DEFAULT 0;
   DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; DROP TEMPORARY TABLE IF EXISTS purge_ws; RESIGNAL; END;
@@ -66,7 +67,7 @@ BEGIN
   -- Budgets owned by this account alone. Deleting them removes their transactions, bills, budgets,
   -- goals and imports (ON DELETE CASCADE); the audit log has no foreign keys, so it is cleared here.
   DROP TEMPORARY TABLE IF EXISTS purge_ws;
-  CREATE TEMPORARY TABLE purge_ws (id INT PRIMARY KEY);
+  CREATE TEMPORARY TABLE purge_ws (id INT UNSIGNED PRIMARY KEY);
   INSERT INTO purge_ws
   SELECT m.workspace_id FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
    WHERE m.profile_id = p_profile_id AND w.is_demo = 0
@@ -83,7 +84,7 @@ DROP PROCEDURE IF EXISTS purge_deleted_accounts $$
 CREATE PROCEDURE purge_deleted_accounts(IN p_older_than_days INT)
 BEGIN
   DECLARE v_done INT DEFAULT 0;
-  DECLARE v_id VARCHAR(32);
+  DECLARE v_id INT UNSIGNED;
   DECLARE v_count INT DEFAULT 0;
   DECLARE cur CURSOR FOR SELECT id FROM purge_ids;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
@@ -92,7 +93,7 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Give a number of days, 0 or more (0 = every soft-deleted account).';
   END IF;
   DROP TEMPORARY TABLE IF EXISTS purge_ids;   -- list first, so the loop never reads what it deletes
-  CREATE TEMPORARY TABLE purge_ids (id VARCHAR(32) PRIMARY KEY);
+  CREATE TEMPORARY TABLE purge_ids (id INT UNSIGNED PRIMARY KEY);
   INSERT INTO purge_ids
   SELECT d.profile_id FROM deleted_accounts d
     JOIN profiles p ON p.id = d.profile_id AND p.is_deleted = 1 AND p.is_demo = 0

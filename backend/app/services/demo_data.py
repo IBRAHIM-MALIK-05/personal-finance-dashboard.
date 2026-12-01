@@ -33,7 +33,7 @@ def _insert_demo_budgets(conn: Connection, data: SeedData) -> None:
     conn.execute(insert(T.rules), [r for w in data.workspaces for r in system_rules(w["id"])])
     conn.execute(insert(T.recurring_bills), [{**b, "created_at": ts, "version": 1} for b in data.bills])
     conn.execute(insert(T.transactions), [
-        {**t, "note": "", "created_by": "seed", "created_at": ts, "updated_at": ts, "version": 1}
+        {**t, "note": "", "created_at": ts, "updated_at": ts, "version": 1}
         for t in data.transactions])
     conn.execute(insert(T.budgets), [{**b, "version": 1} for b in data.budgets])
     conn.execute(insert(T.goals), [{**g, "version": 1} for g in data.goals])
@@ -50,10 +50,11 @@ def seed_database(db: Database, as_of: date, data: SeedData | None = None) -> No
     db.create_all()
     with db.engine.begin() as conn:
         conn.execute(insert(T.categories), [
-            {"id": c.id, "name": c.name, "grp": c.group} for c in CATEGORIES.values()])
+            {"id": c.number, "code": c.id, "name": c.name, "grp": c.group} for c in CATEGORIES.values()])
         conn.execute(insert(T.profiles), [{**p, "is_demo": True} for p in PROFILES])
         _insert_demo_budgets(conn, data or generate(as_of))
         conn.execute(insert(T.meta), [{"key": "seeded", "value": as_of.isoformat()},
+                                      {"key": "schema_version", "value": T.SCHEMA_VERSION},
                                       {"key": "simulate_storage_failure", "value": "0"}])
 
 

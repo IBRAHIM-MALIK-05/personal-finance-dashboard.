@@ -19,7 +19,7 @@ def index():
 
 @bp.post("/profiles")
 def choose():
-    profile_id = request.form.get("profile_id", "")
+    profile_id = request.form.get("profile_id", type=int)
     with get_db().read() as conn:
         if not S.is_demo_profile(conn, profile_id):  # real accounts need their password
             flash("Choose one of the demo profiles, or log in to your own account.", "error")

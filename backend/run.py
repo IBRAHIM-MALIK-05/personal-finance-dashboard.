@@ -13,6 +13,7 @@ from datetime import date  # noqa: E402
 from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 
 from app import create_app, services  # noqa: E402
+from app.database.migrations import migrate  # noqa: E402
 
 application = create_app()
 
@@ -33,6 +34,7 @@ if __name__ == "__main__":
             sys.exit(f"Refusing to reset: this would delete {accounts} real account(s) and their data.\n"
                      "Use --reset-demo to reset only the demo budgets, or add --yes to delete everything.")
         services.reset_database(db, date.today())
+        application.extensions["schema_changes"] = migrate(db)  # admin views and procedures
         application.extensions["db_error"] = None
         print("Database rebuilt with the demo data.")
     elif "--reset-demo" in sys.argv:

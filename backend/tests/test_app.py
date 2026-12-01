@@ -22,7 +22,7 @@ from app.engine.money import AmountError, parse_amount
 from app.engine.recurring import occurrences
 from app.engine.scenarios import run
 
-from conftest import AS_OF, actor, login
+from conftest import AS_OF, AYESHA, BILAL, COACH, SANA, actor, login
 
 
 # ================================================================================================
@@ -59,7 +59,7 @@ def test_seed_has_enough_synthetic_records(db):
 def test_data_survives_a_new_app_instance(app, tmp_path):
     from app import create_app
     url = app.extensions["db"].url
-    a = actor(app.extensions["db"], "bilal")
+    a = actor(app.extensions["db"], BILAL)
     S.set_budget(app.extensions["db"], a, "education", "9000", None)
     again = create_app({"DATABASE_URL": url, "AS_OF": AS_OF, "SECRET_KEY": "t", "CSRF_DISABLED": True})
     with again.extensions["db"].read() as c:
@@ -69,7 +69,7 @@ def test_data_survives_a_new_app_instance(app, tmp_path):
 
 
 def test_import_commit_is_atomic_and_journaled(db):
-    a = actor(db, "bilal")
+    a = actor(db, BILAL)
     before = txn_count(db, 2)
     batch = import_csv(db, a)
     assert txn_count(db, 2) == before + 3
@@ -82,7 +82,7 @@ def test_import_commit_is_atomic_and_journaled(db):
 
 
 def test_commit_is_refused_while_rows_are_unresolved(db):
-    a = actor(db, "bilal")
+    a = actor(db, BILAL)
     draft = S.create_draft(db, a, "bad.csv", b"Date,Description,Amount\n31/02/2026,Bad,100\n2026-11-01,Ok,50\n")
     with db.read() as c:
         d = S.get_draft(c, a, draft)
@@ -96,7 +96,7 @@ def test_commit_is_refused_while_rows_are_unresolved(db):
 
 
 def test_whole_import_undo_and_redo(db):
-    a = actor(db, "bilal")
+    a = actor(db, BILAL)
     before = txn_count(db, 2)
     batch = import_csv(db, a)
     res = S.undo_import(db, a, batch, "full")
@@ -107,7 +107,7 @@ def test_whole_import_undo_and_redo(db):
 
 
 def test_undo_after_later_edit_is_explicit_partial_or_full(db):
-    a = actor(db, "bilal")
+    a = actor(db, BILAL)
     before = txn_count(db, 2)
     batch = import_csv(db, a)
     with db.read() as c:
@@ -124,7 +124,7 @@ def test_undo_after_later_edit_is_explicit_partial_or_full(db):
 
 
 def test_version_conflict_detected_for_two_editors(db):
-    bilal, sana = actor(db, "bilal"), actor(db, "sana")
+    bilal, sana = actor(db, BILAL), actor(db, SANA)
     with db.read() as c:
         b = c.execute(select(T.budgets).where(T.budgets.c.workspace_id == 2,
                                               T.budgets.c.category_id == "dining")).first()
@@ -135,7 +135,7 @@ def test_version_conflict_detected_for_two_editors(db):
 
 
 def test_recategorise_similar_creates_rule_and_spares_manual_choices(db):
-    a = actor(db, "ayesha")
+    a = actor(db, AYESHA)
     with db.read() as c:
         cafe = c.execute(select(T.transactions).where(T.transactions.c.workspace_id == 1,
                                                       T.transactions.c.payee == "Book Bazaar Cafe")).all()
@@ -152,8 +152,8 @@ def test_recategorise_similar_creates_rule_and_spares_manual_choices(db):
 
 
 def test_coach_permissions_follow_consent(db):
-    bilal = actor(db, "bilal")
-    coach = actor(db, "coach_sara")
+    bilal = actor(db, BILAL)
+    coach = actor(db, COACH)
     assert coach.workspace_id == 2 and coach.scope == "summary"
     assert not coach.can("view_details") and not coach.can("edit")
     with db.read() as c, pytest.raises(S.Forbidden):
@@ -161,18 +161,18 @@ def test_coach_permissions_follow_consent(db):
     with pytest.raises(S.Forbidden):
         S.set_budget(db, coach, "dining", "1", None)
     S.set_sharing(db, bilal, "full")
-    assert actor(db, "coach_sara").can("view_details")
+    assert actor(db, COACH).can("view_details")
     S.set_sharing(db, bilal, None)
-    assert actor(db, "coach_sara") is None   # revoked: no workspace at all
+    assert actor(db, COACH) is None   # revoked: no workspace at all
 
 
 def test_owner_cannot_reach_other_workspace(db):
-    a = actor(db, "ayesha", workspace_id=2)   # tries to open the household
+    a = actor(db, AYESHA, workspace_id=2)   # tries to open the household
     assert a.workspace_id == 1                # falls back to her own
 
 
 def test_storage_failure_saves_nothing(db):
-    a = actor(db, "bilal")
+    a = actor(db, BILAL)
     before = txn_count(db, 2)
     S.set_meta(db, "simulate_storage_failure", "1")
     with pytest.raises(StorageError):
@@ -184,7 +184,7 @@ def test_storage_failure_saves_nothing(db):
 
 
 def test_clear_workspace_shows_empty_state_without_touching_others(db):
-    a = actor(db, "ayesha")
+    a = actor(db, AYESHA)
     other = txn_count(db, 2)
     S.clear_workspace(db, a)
     assert txn_count(db, 1) == 0 and txn_count(db, 2) == other
@@ -199,7 +199,7 @@ PAGES = ["/", "/budgets", "/bills", "/goals", "/forecast", "/forecast?horizon=90
          "/export", "/history", "/settings", "/help"]
 
 
-@pytest.mark.parametrize("profile", ["ayesha", "bilal", "sana", "coach_sara"])
+@pytest.mark.parametrize("profile", [AYESHA, BILAL, SANA, COACH])
 @pytest.mark.parametrize("lens", ["summary", "standard", "detailed"])
 def test_every_page_renders_for_every_role_and_lens(client, profile, lens):
     login(client, profile)
@@ -211,9 +211,9 @@ def test_every_page_renders_for_every_role_and_lens(client, profile, lens):
 
 
 def test_switch_profile_page_lists_profiles_when_already_signed_in(client):
-    login(client, "bilal")
+    login(client, BILAL)
     page = client.get("/profiles").get_data(as_text=True)
-    assert 'name="profile_id" value="ayesha"' in page and 'value="coach_sara"' in page
+    assert f'name="profile_id" value="{AYESHA}"' in page and f'value="{COACH}"' in page
 
 
 def test_unauthenticated_requests_go_to_profiles(client):
@@ -221,7 +221,7 @@ def test_unauthenticated_requests_go_to_profiles(client):
 
 
 def test_coach_is_read_only(client):
-    login(client, "coach_sara")
+    login(client, COACH)
     assert client.get("/transactions").status_code == 403
     assert client.get("/import").status_code == 403
     r = client.post("/budgets", data={"category_id": "dining", "monthly_limit": "1"})
@@ -233,14 +233,14 @@ def test_csrf_blocks_forged_posts(tmp_path):
                       "SECRET_KEY": "x"})
     c = app.test_client()
     c.get("/profiles")
-    assert c.post("/profiles", data={"profile_id": "bilal"}).status_code == 400
+    assert c.post("/profiles", data={"profile_id": str(BILAL)}).status_code == 400
     page = c.get("/profiles").get_data(as_text=True)
     token = re.search(r'name="_csrf" value="([^"]+)"', page).group(1)
-    assert c.post("/profiles", data={"profile_id": "bilal", "_csrf": token}).status_code == 302
+    assert c.post("/profiles", data={"profile_id": str(BILAL), "_csrf": token}).status_code == 302
 
 
 def test_core_journey_correct_category_then_explain(client):
-    login(client, "ayesha")
+    login(client, AYESHA)
     r = client.get("/transactions?q=book+bazaar+cafe")
     tid = int(re.search(rb'id="t-(\d+)"', r.data).group(1))
     ver = re.search(rb'name="version" value="(\d+)"', r.data).group(1).decode()
@@ -254,7 +254,7 @@ def test_core_journey_correct_category_then_explain(client):
 
 
 def test_import_journey_with_messy_sample_then_undo(client):
-    login(client, "bilal")
+    login(client, BILAL)
     r = client.post("/import", data={"sample": "1"})
     draft = int(re.search(r"/import/(\d+)/map", r.headers["Location"]).group(1))
     r = client.post(f"/import/{draft}/map", data={"col_date": "0", "col_description": "1", "col_amount": "2",
@@ -279,7 +279,7 @@ def test_import_journey_with_messy_sample_then_undo(client):
 
 
 def test_bad_upload_shows_recovery_message(client):
-    login(client, "bilal")
+    login(client, BILAL)
     from io import BytesIO
     r = client.post("/import", data={"file": (BytesIO("x".encode("utf-16")), "bank.csv")},
                     content_type="multipart/form-data")
@@ -287,14 +287,14 @@ def test_bad_upload_shows_recovery_message(client):
 
 
 def test_invalid_manual_entry_keeps_input_and_explains(client):
-    login(client, "ayesha")
+    login(client, AYESHA)
     r = client.post("/transactions/new", data={"posted_on": "2026-11-14", "amount": "abc", "payee": "Chai",
                                                "direction": "out"})
     assert r.status_code == 400 and b"Please fix" in r.data and b'value="Chai"' in r.data
 
 
 def test_storage_failure_page(client):
-    login(client, "bilal")
+    login(client, BILAL)
     client.post("/settings/storage", data={"simulate": "1"})
     r = client.post("/budgets", data={"category_id": "dining", "monthly_limit": "15000"})
     assert r.status_code == 503 and b"was not saved" in r.data
@@ -302,7 +302,7 @@ def test_storage_failure_page(client):
 
 
 def test_empty_state(client):
-    login(client, "ayesha")
+    login(client, AYESHA)
     client.post("/settings/clear", data={"confirm": "CLEAR"})
     dash = client.get("/").data
     assert b"Get started" in dash and b"Add your transactions" in dash and b"0 of 4 done" in dash
@@ -310,7 +310,7 @@ def test_empty_state(client):
 
 
 def test_what_if_journey(client):
-    login(client, "bilal")
+    login(client, BILAL)
     client.post("/whatif/load/1")
     page = client.get("/whatif").data
     assert b"Difference on" in page and b"What-if (dotted)" in page
@@ -319,7 +319,7 @@ def test_what_if_journey(client):
 
 
 def test_export_csv_is_formula_safe(client):
-    login(client, "bilal")
+    login(client, BILAL)
     client.post("/transactions/new", data={"posted_on": "2026-11-14", "amount": "10", "payee": "=cmd|' /C calc'!A0",
                                            "direction": "out"})
     r = client.post("/export", data={"kind": "transactions"})
@@ -328,7 +328,7 @@ def test_export_csv_is_formula_safe(client):
 
 
 def test_export_page_says_the_date_range_is_for_transactions_only(client):
-    login(client, "bilal")
+    login(client, BILAL)
     page = client.get("/export").get_data(as_text=True)
     assert "Transaction date range (optional)" in page
     assert "apply only to the transaction export" in page and "always cover the last six months" in page
@@ -416,9 +416,9 @@ def test_real_accounts_are_not_reachable_through_the_demo(client, app, db):
         zara_id = conn.execute(select(T.profiles.c.id).where(T.profiles.c.email == "zara@example.com")).scalar()
     visitor = app.test_client()
     assert "Zara" not in visitor.get("/profiles").get_data(as_text=True)
-    r = visitor.post("/profiles", data={"profile_id": zara_id})
+    r = visitor.post("/profiles", data={"profile_id": str(zara_id)})
     assert r.status_code == 302 and visitor.get("/").status_code == 302  # refused, still signed out
-    login(visitor, "coach_sara")
+    login(visitor, COACH)
     assert "Zara" not in visitor.get("/coach").get_data(as_text=True)
 
 
@@ -432,7 +432,7 @@ def test_demo_reset_keeps_real_accounts(client, app):
     signup(client)
     add_txn(client, "Kept After Reset")
     demo = app.test_client()
-    login(demo, "bilal")
+    login(demo, BILAL)
     assert demo.post("/settings/reset", data={"confirm": "RESET"}).status_code == 302
     assert "Kept After Reset" in client.get("/transactions").get_data(as_text=True)
     assert client.post("/settings/reset", data={"confirm": "RESET"}).status_code == 403  # not for real budgets
@@ -441,7 +441,7 @@ def test_demo_reset_keeps_real_accounts(client, app):
 def test_storage_failure_test_only_affects_one_browser(client, app):
     signup(client)
     demo = app.test_client()
-    login(demo, "bilal")
+    login(demo, BILAL)
     demo.post("/settings/storage", data={"simulate": "1"})
     assert add_txn(demo, "Fails").status_code == 503
     assert add_txn(client, "Still Saves").status_code == 302
@@ -510,63 +510,32 @@ def test_deleting_signs_out_other_browsers(client, app):
 
 
 def test_demo_profiles_cannot_be_deleted(client):
-    login(client, "bilal")
+    login(client, BILAL)
     assert "Delete account" not in client.get("/settings").get_data(as_text=True)
     assert delete(client, password="", confirm="DELETE").status_code == 403
 
 
-def _old_database(tmp_path):
-    """A database from before soft delete existed: no is_deleted / deleted_* columns."""
-    from sqlalchemy import create_engine, text
-
-    url = f"sqlite:///{(tmp_path / 'old.db').as_posix()}"
-    eng = create_engine(url)
-    with eng.begin() as c:
-        c.execute(text("CREATE TABLE profiles (id VARCHAR(32) PRIMARY KEY, display_name VARCHAR(80) NOT NULL, "
-                       "role VARCHAR(16) NOT NULL, blurb VARCHAR(200) NOT NULL, email VARCHAR(254), "
-                       "password_hash VARCHAR(255), is_demo BOOLEAN NOT NULL, created_at DATETIME)"))
-        c.execute(text("INSERT INTO profiles VALUES ('u_1', 'Old User', 'owner', '', 'old@example.com', 'h', 0, NULL)"))
-    eng.dispose()
-    return url
-
-
-def test_upgrade_adds_new_columns_without_losing_data(tmp_path):
+def test_upgrade_adds_new_optional_columns_without_losing_data(app, db):
     from sqlalchemy import inspect, text
 
-    from app.database import Database
     from app.database.migrations import upgrade_schema
-    db = Database(_old_database(tmp_path))
+    with db.engine.begin() as c:  # simulate a database from before this column existed
+        c.execute(text("ALTER TABLE profiles DROP COLUMN deleted_email"))
     added = upgrade_schema(db)
-    assert {"table deleted_accounts", "profiles.is_deleted", "profiles.deleted_at",
-            "profiles.deleted_email"} <= set(added)
-    assert {"is_deleted", "deleted_at", "deleted_email"} <= {c["name"] for c in inspect(db.engine).get_columns("profiles")}
+    assert added == ["profiles.deleted_email"]
+    assert "deleted_email" in {c["name"] for c in inspect(db.engine).get_columns("profiles")}
     with db.read() as c:
-        row = c.execute(text("SELECT display_name, is_deleted FROM profiles")).first()
-    assert row.display_name == "Old User" and row.is_deleted == 0  # existing accounts start as active
+        assert c.execute(select(func.count()).select_from(T.profiles)).scalar_one() == 4  # data kept
     assert upgrade_schema(db) == []  # running again changes nothing
 
 
-def test_upgrade_backfills_is_deleted_for_older_soft_deletes(tmp_path):
-    """Accounts soft-deleted before the flag existed (deleted_at only) are marked is_deleted = 1."""
-    from sqlalchemy import create_engine, text
-
-    from app.database import Database
-    from app.database.migrations import upgrade_schema
-    url = _old_database(tmp_path)
-    eng = create_engine(url)
-    with eng.begin() as c:
-        c.execute(text("ALTER TABLE profiles ADD COLUMN deleted_at DATETIME"))
-        c.execute(text("ALTER TABLE profiles ADD COLUMN deleted_email VARCHAR(254)"))
-        c.execute(text("INSERT INTO profiles VALUES ('u_2', 'Gone', 'owner', '', NULL, 'h', 0, NULL, "
-                       "'2026-11-01 10:00:00', 'gone@example.com')"))
-    eng.dispose()
-    db = Database(url)
-    upgrade_schema(db)
+def test_ids_are_numbers_and_categories_are_a_lookup_table(db):
     with db.read() as c:
-        flags = dict(c.execute(text("SELECT id, is_deleted FROM profiles")).all())
-        listed = c.execute(text("SELECT profile_id, email FROM deleted_accounts")).all()
-    assert flags == {"u_1": 0, "u_2": 1}
-    assert [tuple(r) for r in listed] == [("u_2", "gone@example.com")]  # recorded in the new table
+        assert sorted(c.execute(select(T.profiles.c.id)).scalars()) == [AYESHA, BILAL, SANA, COACH] == [1, 2, 3, 4]
+        number = c.execute(select(T.categories.c.id).where(T.categories.c.code == "groceries")).scalar()
+        stored = c.exec_driver_sql("SELECT category_id FROM budgets WHERE category_id = ?", (number,)).first()
+        code = c.execute(select(T.budgets.c.category_id).where(T.budgets.c.category_id == "groceries")).scalar()
+    assert isinstance(number, int) and stored is not None and code == "groceries"
 
 
 def test_admin_sql_script_splits_into_whole_statements():
@@ -747,7 +716,7 @@ def owner(db):
     from app.services import make_actor
 
     with db.read() as conn:
-        return make_actor(conn, "ayesha", 1)
+        return make_actor(conn, AYESHA, 1)
 
 
 def ready_draft(db, actor):
@@ -822,7 +791,7 @@ def test_coach_cannot_edit_or_import(service_db):
     from app import services as service
 
     with service_db.read() as conn:
-        coach = service.make_actor(conn, "coach_sara", 2)
+        coach = service.make_actor(conn, COACH, 2)
     assert coach is not None
     with pytest.raises(service.Forbidden):
         service.add_transaction(service_db, coach, {}, AS_OF)
@@ -835,7 +804,7 @@ def test_workspace_cannot_read_another_workspaces_record(service_db):
 
     actor = owner(service_db)
     with service_db.read() as conn:
-        household = service.make_actor(conn, "bilal", 2)
+        household = service.make_actor(conn, BILAL, 2)
         other_id = service.list_transactions(conn, household).rows[0]["id"]
         with pytest.raises(service.NotFound):
             service.get_txn_row(conn, actor, other_id)
@@ -882,14 +851,14 @@ def test_summary_only_coach_cannot_read_transaction_details_through_activity(ser
     from app import services as service
 
     with service_db.read() as conn:
-        manager = service.make_actor(conn, "bilal", 2)
+        manager = service.make_actor(conn, BILAL, 2)
     service.set_sharing(service_db, manager, "summary")
     service.add_transaction(service_db, manager, {
         "posted_on": AS_OF.isoformat(), "amount": "123.45", "direction": "out",
         "payee": "PrivateTransactionMarker", "category_id": "shopping",
     }, AS_OF)
     with service_db.read() as conn:
-        coach = service.make_actor(conn, "coach_sara", 2)
+        coach = service.make_actor(conn, COACH, 2)
         assert coach.scope == "summary"
         try:
             activity = service.audit_entries(conn, coach)
@@ -907,7 +876,7 @@ def _input_value(page, field_id):
 
 
 def test_recurring_amount_with_paisa_survives_an_unchanged_edit(client, db):
-    login(client, "bilal")
+    login(client, BILAL)
     form = {"name": "Water bill", "payee": "Water Board", "amount": "99.99", "direction": "out",
             "cadence": "monthly", "anchor_date": AS_OF.isoformat(), "category_id": "utilities", "tolerance_pct": "10"}
     assert client.post("/bills/new", data=form).status_code == 302
@@ -926,7 +895,7 @@ def test_recurring_amount_with_paisa_survives_an_unchanged_edit(client, db):
 
 
 def test_budget_limit_with_paisa_survives_an_unchanged_update(client, db):
-    login(client, "bilal")
+    login(client, BILAL)
     assert client.post("/budgets", data={"category_id": "groceries", "monthly_limit": "100.50"}).status_code == 302
 
     page = client.get("/budgets").get_data(as_text=True)
@@ -967,7 +936,7 @@ def _contributions(db, goal_id):
 
 
 def test_bill_toggle_confirm_and_delete_journey(client, db):
-    login(client, "bilal")
+    login(client, BILAL)
     due = AS_OF.replace(day=10)
     r = client.post("/bills/new", data={"name": "Internet plan", "payee": "FiberNet", "amount": "2500",
                                         "direction": "out", "cadence": "monthly", "anchor_date": due.isoformat(),
@@ -1003,7 +972,7 @@ def test_bill_toggle_confirm_and_delete_journey(client, db):
 
 
 def test_bill_confirm_rejects_invalid_occurrence(client, db):
-    login(client, "bilal")
+    login(client, BILAL)
     with db.read() as c:
         bill = c.execute(select(T.recurring_bills).where(T.recurring_bills.c.workspace_id == 2)).first()
         txn = c.execute(select(T.transactions).where(T.transactions.c.workspace_id == 2,
@@ -1018,7 +987,7 @@ def test_bill_confirm_rejects_invalid_occurrence(client, db):
 
 
 def test_goal_add_contribute_and_delete_journey(client, db):
-    login(client, "bilal")
+    login(client, BILAL)
     deadline = date(2027, 11, 15)
     r = client.post("/goals/new", data={"name": "Gaming console", "target": "150000", "monthly_plan": "10000",
                                         "deadline": deadline.isoformat()})
@@ -1041,7 +1010,7 @@ def test_goal_add_contribute_and_delete_journey(client, db):
 
 
 def test_goal_transfer_is_preserved_after_goal_deletion(client, db):
-    login(client, "bilal")
+    login(client, BILAL)
     client.post("/goals/new", data={"name": "Holiday", "target": "80000", "deadline": "2027-06-30"})
     goal = _goal_named(db, "Holiday")
     r = client.post(f"/goals/{goal.id}/contribute", data={"amount": "2000", "record_transfer": "1"},
@@ -1064,12 +1033,12 @@ def test_scenario_delete_is_workspace_scoped(client, app, db):
         scenario_id = c.execute(select(T.scenarios.c.id).where(T.scenarios.c.workspace_id == 2)).scalar()
 
     outsider = app.test_client()
-    login(outsider, "ayesha")  # can edit her own budget only, not the household one
+    login(outsider, AYESHA)  # can edit her own budget only, not the household one
     outsider.post(f"/whatif/delete/{scenario_id}")
     with db.read() as c:
         assert c.execute(select(T.scenarios).where(T.scenarios.c.id == scenario_id)).first() is not None
 
-    login(client, "bilal")
+    login(client, BILAL)
     r = client.post(f"/whatif/delete/{scenario_id}", follow_redirects=True)
     assert "Saved scenario deleted." in r.get_data(as_text=True)
     with db.read() as c:
@@ -1077,15 +1046,15 @@ def test_scenario_delete_is_workspace_scoped(client, app, db):
 
 
 def test_coach_note_becomes_visible_to_household(client, app, db):
-    login(client, "coach_sara")
+    login(client, COACH)
     r = client.post("/notes", data={"target": "budget:groceries", "text": "Try a weekly grocery cap.",
                                     "next": "/budgets"})
     assert r.status_code == 302 and r.headers["Location"].endswith("/budgets")
     with db.read() as c:
         note = c.execute(select(T.coach_notes).where(T.coach_notes.c.text == "Try a weekly grocery cap.")).first()
-    assert note.workspace_id == 2 and note.coach_id == "coach_sara" and note.target == "budget:groceries"
+    assert note.workspace_id == 2 and note.coach_id == COACH and note.target == "budget:groceries"
 
     household = app.test_client()
-    login(household, "bilal")
+    login(household, BILAL)
     page = household.get("/budgets").get_data(as_text=True)
     assert "Note from Coach Sara" in page and "Try a weekly grocery cap." in page

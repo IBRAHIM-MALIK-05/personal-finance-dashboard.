@@ -72,7 +72,19 @@ class Database:
         metadata.create_all(self.engine)
 
     def drop_all(self) -> None:
-        metadata.drop_all(self.engine)
+        """Drop this app's tables (only the ones defined in tables.py; nothing else in the schema).
+        On MySQL foreign-key checks are paused for this connection, so tables built by an older
+        version with different keys can be dropped too."""
+        if not self.is_mysql:
+            metadata.drop_all(self.engine)
+            return
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql("SET FOREIGN_KEY_CHECKS = 0")
+            try:
+                for table in reversed(metadata.sorted_tables):
+                    conn.exec_driver_sql(f"DROP TABLE IF EXISTS `{table.name}`")
+            finally:
+                conn.exec_driver_sql("SET FOREIGN_KEY_CHECKS = 1")
 
     def is_initialised(self) -> bool:
         try:

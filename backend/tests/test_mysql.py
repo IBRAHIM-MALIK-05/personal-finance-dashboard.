@@ -18,7 +18,7 @@ from app.database import Database, load_dotenv
 from app.database import tables as T
 from app.engine import importer as I
 
-from conftest import AS_OF
+from conftest import AS_OF, BILAL
 
 
 # ================================================================================================
@@ -73,7 +73,7 @@ def test_mysql_engine_is_innodb_utf8mb4(mdb):
 
 
 def test_mysql_import_and_undo_with_edit(mdb):
-    a = _actor(mdb, "bilal")
+    a = _actor(mdb, BILAL)
     before = _count(mdb)
     batch = _import(mdb, a)
     assert _count(mdb) == before + 2
@@ -85,7 +85,7 @@ def test_mysql_import_and_undo_with_edit(mdb):
 
 
 def test_mysql_version_conflict(mdb):
-    bilal, sana = _actor(mdb, "bilal"), _actor(mdb, "sana")
+    bilal, sana = _actor(mdb, BILAL), _actor(mdb, SANA)
     with mdb.read() as c:
         b = c.execute(select(T.budgets).where(T.budgets.c.workspace_id == 2, T.budgets.c.category_id == "dining")).first()
     S.set_budget(mdb, sana, "dining", "16000", b.version)
@@ -94,13 +94,13 @@ def test_mysql_version_conflict(mdb):
 
 
 def test_mysql_permissions(mdb):
-    coach = _actor(mdb, "coach_sara")
+    coach = _actor(mdb, COACH)
     with mdb.read() as c, pytest.raises(S.Forbidden):
         S.list_transactions(c, coach)
 
 
 def test_mysql_unicode_roundtrip(mdb):
-    a = _actor(mdb, "ayesha")
+    a = _actor(mdb, AYESHA)
     S.add_transaction(mdb, a, {"posted_on": "2026-11-14", "amount": "350", "payee": "☕ چائے کارنر 😀",
                                "direction": "out"}, AS_OF)
     with mdb.read() as c:
@@ -166,40 +166,25 @@ def _listed(d, pid):
         return c.execute(text("SELECT COUNT(*) FROM deleted_accounts WHERE profile_id = :p"), {"p": pid}).scalar()
 
 
-def test_old_deleted_accounts_view_becomes_a_table(mdb):
-    """A database from the previous version had a VIEW called deleted_accounts; start-up replaces it."""
-    from app.database.migrations import migrate
-    pid = _soft_deleted_account(mdb, "legacy@example.com")
-    with mdb.engine.begin() as c:
-        c.exec_driver_sql("DROP TABLE deleted_accounts")
-        c.exec_driver_sql("CREATE VIEW deleted_accounts AS SELECT id AS profile_id FROM profiles WHERE is_deleted = 1")
-    changes = migrate(mdb)
-    assert "added table deleted_accounts" in changes and _listed(mdb, pid) == 1
-    with mdb.engine.begin() as c:
-        for obj in ("VIEW accounts_overview", "VIEW deleted_account_transactions", "PROCEDURE restore_account",
-                    "PROCEDURE purge_account", "PROCEDURE purge_deleted_accounts"):
-            c.exec_driver_sql(f"DROP {obj.split()[0]} IF EXISTS {obj.split()[1]}")
-
-
 def test_restore_account_procedure(admin_db):
     pid = _soft_deleted_account(admin_db, "back@example.com")
     assert _listed(admin_db, pid) == 1
-    assert "Restored" in _call(admin_db, f"CALL restore_account('{pid}')")[0][0]
+    assert "Restored" in _call(admin_db, f"CALL restore_account({pid})")[0][0]
     assert _listed(admin_db, pid) == 0  # no longer listed as deleted
     actor = _actor(admin_db, pid)
     assert actor is not None and actor.email == "back@example.com"
     with pytest.raises(Exception, match="No soft-deleted account"):
-        _call(admin_db, f"CALL restore_account('{pid}')")  # already active
+        _call(admin_db, f"CALL restore_account({pid})")  # already active
 
 
 def test_purge_refuses_active_and_demo_accounts(admin_db):
     pw = "correct horse 42"
     active = S.create_account(admin_db, {"name": "Still Here", "email": "here@example.com", "password": pw,
                                          "confirm_password": pw}, AS_OF)
-    for pid in (active, "bilal"):
+    for pid in (active, BILAL):
         with pytest.raises(Exception, match="Only soft-deleted accounts"):
-            _call(admin_db, f"CALL purge_account('{pid}')")
-    assert _actor(admin_db, active) is not None and _actor(admin_db, "bilal") is not None
+            _call(admin_db, f"CALL purge_account({pid})")
+    assert _actor(admin_db, active) is not None and _actor(admin_db, BILAL) is not None
 
 
 def test_purge_account_removes_everything_and_only_that(admin_db):
@@ -207,7 +192,7 @@ def test_purge_account_removes_everything_and_only_that(admin_db):
     with admin_db.read() as c:
         ws = c.execute(text("SELECT workspace_id FROM memberships WHERE profile_id = :p"), {"p": pid}).scalar()
         demo_before = c.execute(text("SELECT COUNT(*) FROM transactions WHERE workspace_id <> :w"), {"w": ws}).scalar()
-    _call(admin_db, f"CALL purge_account('{pid}')")
+    _call(admin_db, f"CALL purge_account({pid})")
     with admin_db.read() as c:
         left = [c.execute(text(q), {"p": pid, "w": ws}).scalar() for q in (
             "SELECT COUNT(*) FROM profiles WHERE id = :p", "SELECT COUNT(*) FROM workspaces WHERE id = :w",

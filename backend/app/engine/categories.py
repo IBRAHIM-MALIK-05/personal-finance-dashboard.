@@ -15,32 +15,34 @@ Group = Literal["income", "expense", "transfer"]
 
 @dataclass(frozen=True)
 class Category:
-    id: str
+    id: str          # readable code used throughout the Python code, e.g. "groceries"
     name: str
     group: Group
+    number: int      # the row id in the database's categories table (never reuse or renumber)
 
 
 CATEGORIES: dict[str, Category] = {
     c.id: c
     for c in [
-        Category("salary", "Salary", "income"),
-        Category("allowance", "Allowance", "income"),
-        Category("other_income", "Other income", "income"),
-        Category("housing", "Rent & housing", "expense"),
-        Category("utilities", "Utilities", "expense"),
-        Category("phone_internet", "Phone & internet", "expense"),
-        Category("groceries", "Groceries", "expense"),
-        Category("dining", "Food & dining", "expense"),
-        Category("transport", "Transport & fuel", "expense"),
-        Category("education", "Education", "expense"),
-        Category("health", "Health", "expense"),
-        Category("shopping", "Shopping", "expense"),
-        Category("subscriptions", "Subscriptions & fitness", "expense"),
-        Category("giving", "Gifts & charity", "expense"),
-        Category("savings_transfer", "Transfer to savings", "transfer"),
-        Category("uncategorised", "Uncategorised", "expense"),
+        Category("salary", "Salary", "income", 1),
+        Category("allowance", "Allowance", "income", 2),
+        Category("other_income", "Other income", "income", 3),
+        Category("housing", "Rent & housing", "expense", 4),
+        Category("utilities", "Utilities", "expense", 5),
+        Category("phone_internet", "Phone & internet", "expense", 6),
+        Category("groceries", "Groceries", "expense", 7),
+        Category("dining", "Food & dining", "expense", 8),
+        Category("transport", "Transport & fuel", "expense", 9),
+        Category("education", "Education", "expense", 10),
+        Category("health", "Health", "expense", 11),
+        Category("shopping", "Shopping", "expense", 12),
+        Category("subscriptions", "Subscriptions & fitness", "expense", 13),
+        Category("giving", "Gifts & charity", "expense", 14),
+        Category("savings_transfer", "Transfer to savings", "transfer", 15),
+        Category("uncategorised", "Uncategorised", "expense", 16),
     ]
 }
+CODE_BY_NUMBER: dict[int, str] = {c.number: c.id for c in CATEGORIES.values()}
 
 EXPENSE_IDS = [c.id for c in CATEGORIES.values() if c.group == "expense"]
 BUDGETABLE_IDS = [i for i in EXPENSE_IDS if i != "uncategorised"]

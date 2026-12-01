@@ -9,7 +9,7 @@ from ..context import get_db, today
 bp = Blueprint("auth", __name__)
 
 
-def _start_session(profile_id: str) -> None:
+def _start_session(profile_id: int) -> None:
     """A fresh session for the signed-in person (prevents session fixation)."""
     session.clear()
     with get_db().read() as conn:

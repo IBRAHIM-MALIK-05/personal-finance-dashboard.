@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import create_app  # noqa: E402
 from app import services as S  # noqa: E402
 from app.database import Database  # noqa: E402
+from app.database.seed import AYESHA, BILAL, COACH_SARA as COACH, SANA  # noqa: E402,F401
 
 AS_OF = date(2026, 11, 15)
 
@@ -39,8 +40,8 @@ def db(app) -> Database:
     return app.extensions["db"]
 
 
-def login(client, profile_id):
-    client.post("/profiles", data={"profile_id": profile_id})
+def login(client, profile_id: int):
+    client.post("/profiles", data={"profile_id": str(profile_id)})
     return client
 
 

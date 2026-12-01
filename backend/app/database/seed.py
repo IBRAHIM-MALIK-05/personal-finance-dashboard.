@@ -16,14 +16,17 @@ from ..engine.categories import SYSTEM_RULES, Rule, categorise
 from ..engine.models import RecurringBill
 from ..engine.recurring import occurrences
 
+# The demo personas get the first ids in a new database; real accounts are numbered after them.
+AYESHA, BILAL, SANA, COACH_SARA = 1, 2, 3, 4
+
 PROFILES = [
-    {"id": "ayesha", "display_name": "Ayesha", "role": "owner",
+    {"id": AYESHA, "display_name": "Ayesha", "role": "owner",
      "blurb": "University student managing her own allowance (personal budget)."},
-    {"id": "bilal", "display_name": "Bilal Khan", "role": "manager",
+    {"id": BILAL, "display_name": "Bilal Khan", "role": "manager",
      "blurb": "Manages the Khan household budget and bills."},
-    {"id": "sana", "display_name": "Sana Khan", "role": "manager",
+    {"id": SANA, "display_name": "Sana Khan", "role": "manager",
      "blurb": "Second editor of the Khan household budget."},
-    {"id": "coach_sara", "display_name": "Coach Sara", "role": "coach",
+    {"id": COACH_SARA, "display_name": "Coach Sara", "role": "coach",
      "blurb": "Financial coach. Read-only access to budgets that are shared with her."},
 ]
 
@@ -57,6 +60,7 @@ class _Gen:
         self.data = SeedData(as_of)
         self.bill_id = 0
         self.rules = [Rule(None, p, c, 0, "system") for p, c in SYSTEM_RULES]
+        self.owner = {STUDENT_WS: AYESHA, HOUSEHOLD_WS: BILAL}  # who "entered" the demo transactions
 
     # -- helpers --
     def amount(self, lo: float, hi: float) -> int:
@@ -70,7 +74,7 @@ class _Gen:
         if category is None:
             category, _, _ = categorise(payee, desc, self.rules)
         self.data.transactions.append({
-            "workspace_id": ws, "posted_on": d, "amount": amount, "payee": payee,
+            "workspace_id": ws, "created_by": self.owner[ws], "posted_on": d, "amount": amount, "payee": payee,
             "description": desc or payee, "category_id": category, "category_source": "rule",
             "kind": kind, "recurring_id": recurring_id, "occurrence_date": occ,
         })
@@ -110,7 +114,7 @@ class _Gen:
         ws = STUDENT_WS
         self.data.workspaces.append({"id": ws, "name": "Ayesha’s student budget", "kind": "personal",
                                      "opening_balance": rs(8000), "opening_date": self.start})
-        self.data.memberships.append({"profile_id": "ayesha", "workspace_id": ws, "permission": "edit"})
+        self.data.memberships.append({"profile_id": AYESHA, "workspace_id": ws, "permission": "edit"})
         self.bill(ws, "Monthly allowance", "Family Transfer", "allowance", rs(28000), "monthly", 1, 0)
         self.bill(ws, "Hostel rent", "Iqbal Hall Hostel", "housing", -rs(12000), "monthly", 3, 0)
         self.bill(ws, "Mobile bundle", "Zing Mobile", "phone_internet", -rs(1200), "monthly", 10, 5)
@@ -144,10 +148,10 @@ class _Gen:
         ws = HOUSEHOLD_WS
         self.data.workspaces.append({"id": ws, "name": "Khan household", "kind": "household",
                                      "opening_balance": rs(150000), "opening_date": self.start})
-        for p in ("bilal", "sana"):
+        for p in (BILAL, SANA):
             self.data.memberships.append({"profile_id": p, "workspace_id": ws, "permission": "edit"})
-        self.data.grants.append({"workspace_id": ws, "coach_id": "coach_sara", "scope": "summary",
-                                 "granted_by": "bilal"})
+        self.data.grants.append({"workspace_id": ws, "coach_id": COACH_SARA, "scope": "summary",
+                                 "granted_by": BILAL})
         self.bill(ws, "Salary", "Indus Textiles Payroll", "salary", rs(195000), "monthly", 1, 0)
         self.bill(ws, "House rent", "Landlord Rashid", "housing", -rs(55000), "monthly", 5, 0)
         self.bill(ws, "Electricity", "Metro Power Co.", "utilities", -rs(12000), "monthly", 20, 50, (8000, 18000))
@@ -180,14 +184,14 @@ class _Gen:
         self._goal(ws, "Car down payment", 600000, 18, 15000, [120000] + [15000] * 6)
         self._goal(ws, "Emergency fund (3 months)", 450000, 24, 5000, [300000])
         self.data.scenarios.append({
-            "workspace_id": ws, "name": "Cancel gym, eat out 30% less", "created_by": "bilal",
+            "workspace_id": ws, "name": "Cancel gym, eat out 30% less", "created_by": BILAL,
             "adjustments": [
                 {"kind": "cancel_bill", "bill_id": self._bill_id(ws, "Gym")},
                 {"kind": "scale_category", "category_id": "dining", "percent": -30},
             ],
         })
         self.data.notes.append({
-            "workspace_id": ws, "coach_id": "coach_sara", "target": "budget:groceries",
+            "workspace_id": ws, "coach_id": COACH_SARA, "target": "budget:groceries",
             "text": "Groceries are close to the limit most months. A weekly cap of about Rs 11,500 may help.",
         })
 

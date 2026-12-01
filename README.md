@@ -47,7 +47,7 @@ frontend/                    what the browser gets
    └─ js/                    chart-reader.js, forms.js
 
 database/                    MySQL scripts, opened in MySQL Workbench
-├─ setup_mysql.sql           create the databases and the app user (run once)
+├─ setup_mysql.sql           create the database and the app user (run once)
 └─ account_admin.sql         soft-deleted accounts: views and restore / purge procedures
                              (the app creates its own tables and installs this file itself)
 ```
@@ -77,7 +77,7 @@ py -3 -m pip install -r requirements.txt
 use. To use MySQL:
 
 1. In MySQL Workbench, open `database/setup_mysql.sql`, replace `CHANGE_ME` with a password and run it.
-2. Copy `backend/.env.example` to `backend/.env` and put the same password in both URLs.
+2. Copy `backend/.env.example` to `backend/.env` and put the same password in `DATABASE_URL`.
 
 `backend/.env` holds your private settings (database passwords and the key that signs log-in sessions). It is
 git-ignored; the session key is created there automatically on the first run.
@@ -110,7 +110,10 @@ The first page is **Log in**. New people click **Create an account**. To look ar
 | Coach Sara | Financial coach | Read-only, only what the household shares; leave notes |
 
 When the app starts on an existing database it adds any new optional columns automatically (no data is touched),
-so upgrading usually needs no reset.
+so upgrading usually needs no reset. A database from the first version (text ids such as `'ayesha'`) is converted
+to the current schema on start-up, keeping every account and transaction: the demo profiles become ids 1-4 and real
+accounts are numbered from 5 (see `backend/app/database/upgrade_v1.py`). If the conversion fails it is undone and
+the old tables are put back.
 
 Demo profiles need no password and only ever see the demo budgets. Real accounts are never listed there, cannot be
 opened without their password, and are never touched by a demo reset. Permissions are checked on the server for
@@ -134,10 +137,10 @@ and permanently deleting are done **in the database**. The app installs these to
 ```sql
 SELECT * FROM deleted_accounts;                   -- the table of soft-deleted accounts (their ids)
 SELECT * FROM accounts_overview;                  -- every real account with is_deleted and status
-SELECT * FROM deleted_account_transactions WHERE profile_id = 'u_...';
+SELECT * FROM deleted_account_transactions WHERE profile_id = 5;  -- one deleted account's kept data
 
-CALL restore_account('u_...');                    -- undo a soft delete (removes the row from deleted_accounts)
-CALL purge_account('u_...');                      -- permanent delete of one soft-deleted account
+CALL restore_account(5);                          -- undo a soft delete (removes the row from deleted_accounts)
+CALL purge_account(5);                            -- permanent delete of one soft-deleted account
 CALL purge_deleted_accounts(30);                  -- permanent delete of all soft-deleted 30+ days ago (0 = all)
 ```
 
