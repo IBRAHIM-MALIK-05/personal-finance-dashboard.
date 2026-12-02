@@ -1,26 +1,53 @@
 {% extends "layouts/base.html" %}
 {% import "components/macros.html" as m with context %}
 {% block title %}Someone else changed this{% endblock %}
+
+{#- Field names people see, and how each value is written.  Keys that are not listed here are
+    internal (version numbers, timestamps, the row's kind) and are never shown. -#}
+{% set LABELS = {
+  'posted_on': 'Date', 'amount': 'Amount', 'payee': 'Payee', 'description': 'Description',
+  'category_id': 'Category', 'note': 'Note', 'name': 'Name', 'cadence': 'How often',
+  'anchor_date': 'Due date', 'tolerance_pct': 'Variation (%)', 'monthly_limit': 'Monthly limit',
+  'active': 'Status',
+} %}
+{% macro show(k, val) -%}
+  {%- if val is none or val == '' -%}—
+  {%- elif k == 'active' -%}{{ 'Active' if val else 'Paused' }}
+  {%- elif val is not string and val.isoformat is defined -%}{{ val|human }}
+  {%- elif k == 'amount' and val is number -%}{{ val|pkr(signed=True) }}
+  {%- elif k == 'monthly_limit' and val is number -%}{{ val|pkr }}
+  {%- elif k == 'category_id' -%}{{ 'Choose automatically' if val == 'auto' else val|cat }}
+  {%- elif k == 'cadence' -%}{{ val|capitalize }}
+  {%- else -%}{{ val }}{%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 {{ m.page_header('This was changed by someone else while you were editing') }}
+{% set thing = e.table.rstrip('s').replace('_', ' ') %}
+{% set action = 'Delete this item' if e.attempted.get('delete') else ('Mark bill as paid' if 'link' in e.attempted else none) %}
 <section class="card" role="alert">
   {% if e.current %}
-  <p>Another person (or another browser tab) saved a newer version of this {{ e.table.rstrip('s').replace('_', ' ') }}.
-     Your change was <strong>not</strong> saved, so nothing was overwritten.</p>
+  <p>{% if e.attempted.get('delete') %}You tried to delete this {{ thing }}, but someone saved a newer version of it first.
+     Nothing was deleted.{% else %}Another person (or another browser tab) saved a newer version of this {{ thing }}.
+     Your change was <strong>not</strong> saved, so nothing was overwritten.{% endif %}</p>
   <div class="table-wrap">
   <table class="data">
     <caption>Compare the two versions</caption>
     <thead><tr><th scope="col">Field</th><th scope="col">Saved by them (current)</th><th scope="col">Your change (not saved)</th></tr></thead>
     <tbody>
-    {% for k, val in e.attempted.items() %}
-    <tr><th scope="row">{{ k.replace('_', ' ') }}</th>
-      <td>{% set cur = e.current.get(k) %}{% if k in ('amount', 'monthly_limit') and cur is number %}{{ cur|pkr }}{% elif k == 'category_id' and cur %}{{ cur|cat }}{% else %}{{ cur }}{% endif %}</td>
-      <td>{% if k in ('amount', 'monthly_limit') and val is number %}{{ val|pkr }}{% elif k == 'category_id' %}{{ val|cat }}{% else %}{{ val }}{% endif %}</td></tr>
+    {% if action %}
+    <tr><th scope="row">Action</th><td>Saved a newer version</td><td>{{ action }}</td></tr>
+    {% else %}
+    {% for k, val in e.attempted.items() if k in LABELS %}
+    <tr><th scope="row">{{ LABELS[k] }}</th><td>{{ show(k, e.current.get(k)) }}</td><td>{{ show(k, val) }}</td></tr>
     {% endfor %}
+    {% endif %}
     </tbody>
   </table>
   </div>
-  <p class="mt-2">To keep your version, open the item again (you will see their version) and re-apply your change.</p>
+  <p class="mt-2">{% if e.attempted.get('delete') %}If you still want to delete it, open it again (you will see their version) and delete it from there.
+    {%- elif 'link' in e.attempted %}Open Recurring again to see the latest version, then confirm the payment again.
+    {%- else %}To keep your version, open the item again (you will see their version) and re-apply your change.{% endif %}</p>
   {% else %}
   <p>It was deleted by someone else, so your change could not be saved.</p>
   {% endif %}

@@ -160,7 +160,7 @@ def update_transaction(db: Database, actor: Actor, txn_id: int, form: dict, vers
             "description": v["description"] or v["payee"], "category_id": v["category_id"],
             "category_source": source, "kind": kind_for(v["category_id"], v["amount"]),
             "note": v["note"], "updated_at": now(),
-        }, attempted=v)
+        }, attempted={k: v[k] for k in ("posted_on", "amount", "payee", "description", "category_id", "note")})
         audit(conn, actor, "transaction.edit", f"Edited transaction #{txn_id} ({v['payee']})")
 
 

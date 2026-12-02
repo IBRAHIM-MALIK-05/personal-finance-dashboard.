@@ -30,9 +30,9 @@
 /* ---------------------------------------------------------------- buttons */
 .button, button.primary, button.secondary, button.danger, button.ghost {
   display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
-  min-height: 38px; padding: 0 .95rem; border-radius: var(--radius); border: 1px solid var(--accent);
-  background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 500; font-size: .875rem;
-  text-decoration: none; cursor: pointer; white-space: nowrap;
+  min-height: 38px; max-width: 100%; padding: .45rem .95rem; border-radius: var(--radius); border: 1px solid var(--accent);
+  background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 500; font-size: .875rem; line-height: 1.3;
+  text-decoration: none; cursor: pointer; white-space: normal; text-align: center;
   transition: background-color .12s, border-color .12s;
 }
 .button .icon, button .icon { width: 16px; height: 16px; }

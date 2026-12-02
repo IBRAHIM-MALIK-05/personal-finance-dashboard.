@@ -29,7 +29,7 @@ def register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(S.ValidationFailed)
     def invalid(e):
-        return _page(400, "Something about that request wasn’t right", str(e), _home())
+        return _page(400, "That request couldn’t be processed", str(e), _home())
 
     @app.errorhandler(404)
     def http_404(e):
@@ -38,7 +38,7 @@ def register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(400)
     def http_400(e):
-        return _page(400, "Something about that request wasn’t right", e.description, _home())
+        return _page(400, "That request couldn’t be processed", e.description, _home())
 
     @app.errorhandler(StorageError)
     def storage(e):

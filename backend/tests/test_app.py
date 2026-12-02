@@ -2200,3 +2200,150 @@ def test_layout_css_rules_for_the_polish_pass():
     assert ".dash-grid, .dash-grid > .dash-col { display: flex; flex-direction: column; align-items: stretch; gap: 1.5rem; }" in css["pages"]
     dash = css["pages"].split("dashboard: two independent columns", 1)[1]
     assert "display: contents" not in dash and not re.search(r"\border\s*:", dash)
+
+
+# ------------------------------------------------------------- edge cases found in deep testing --
+
+def _conflict_table(page):
+    """The comparison table of a 409 page, without the rest of the layout."""
+    return page[page.index("Compare the two versions"):page.index("</table>")]
+
+
+def _no_raw_values(table):
+    for raw in ("amount_abs", "amount abs", ">None<", ">True<", ">False<", "_id<", "posted_on", "delete<", "link<"):
+        assert raw not in table, raw
+
+
+def test_stale_transaction_edit_conflict_shows_readable_fields(client, db):
+    login(client, AYESHA)
+    with db.read() as c:
+        t = c.execute(select(T.transactions).where(T.transactions.c.workspace_id == 1)).first()
+    form = {"posted_on": t.posted_on.isoformat(), "amount": "123", "direction": "out", "payee": "Edited",
+            "category_id": "auto", "version": t.version}
+    assert client.post(f"/transactions/{t.id}/edit", data=form).status_code == 302
+    r = client.post(f"/transactions/{t.id}/edit", data={**form, "payee": "Stale", "note": ""})
+    assert r.status_code == 409
+    table = _conflict_table(r.get_data(as_text=True))
+    _no_raw_values(table)
+    for label in (">Date<", ">Amount<", ">Payee<", ">Description<", ">Category<", ">Note<"):
+        assert label in table, label
+    assert "-Rs 123" in table and "<td>—</td>" in table                         # empty note shows a dash
+    assert re.search(r"\d{1,2} [A-Z][a-z]{2} \d{4}", table)                      # a human date
+
+
+def test_stale_transaction_delete_conflict_says_what_was_attempted(client, db):
+    login(client, AYESHA)
+    with db.read() as c:
+        t = c.execute(select(T.transactions).where(T.transactions.c.workspace_id == 1)).first()
+    form = {"posted_on": t.posted_on.isoformat(), "amount": "123", "direction": "out", "payee": "Edited",
+            "category_id": "dining", "version": t.version}
+    client.post(f"/transactions/{t.id}/edit", data=form)
+    r = client.post(f"/transactions/{t.id}/delete", data={"version": t.version})
+    assert r.status_code == 409
+    page = r.get_data(as_text=True)
+    assert "You tried to delete this transaction" in page and "Nothing was deleted" in page
+    table = _conflict_table(page)
+    _no_raw_values(table)
+    assert ">Action<" in table and "Delete this item" in table
+
+
+def test_stale_bill_toggle_and_payment_conflicts_are_readable(client, db):
+    login(client, BILAL)
+    bill = _bill_named(db, _bill_name(db, 2))
+    assert client.post(f"/bills/{bill.id}/toggle", data={"active": "0", "version": bill.version}).status_code == 302
+    r = client.post(f"/bills/{bill.id}/toggle", data={"active": "1", "version": bill.version})   # stale
+    assert r.status_code == 409
+    table = _conflict_table(r.get_data(as_text=True))
+    _no_raw_values(table)
+    assert re.search(r">Status</th><td>Paused</td><td>Active</td>", table)
+
+    with db.read() as c:
+        t = c.execute(select(T.transactions).where(T.transactions.c.workspace_id == 2)).first()
+    r = client.post(f"/bills/{bill.id}/confirm", data={"occurrence": AS_OF.isoformat(), "txn_id": t.id,
+                                                      "version": t.version + 5})
+    assert r.status_code == 409
+    table = _conflict_table(r.get_data(as_text=True))
+    _no_raw_values(table)
+    assert "Mark bill as paid" in table
+
+
+def test_update_conflict_reports_only_the_persons_fields(db):
+    a = actor(db, AYESHA)
+    with db.read() as c:
+        t = c.execute(select(T.transactions).where(T.transactions.c.workspace_id == 1)).first()
+    form = {"posted_on": t.posted_on.isoformat(), "amount": "50", "direction": "out", "payee": "X", "category_id": "dining"}
+    with pytest.raises(S.EditConflict) as e:
+        S.update_transaction(db, a, t.id, form, t.version + 9, AS_OF)
+    assert set(e.value.attempted) == {"posted_on", "amount", "payee", "description", "category_id", "note"}
+
+
+def _one_row_import(client, rows):
+    draft = _draft_id(_upload(client, "Date,Description,Amount\n" + rows))
+    client.post(f"/import/{draft}/map", data={"col_date": "0", "col_description": "1", "col_amount": "2",
+                                              "sign": "positive_is_out"})
+    return draft
+
+
+def test_import_result_and_undo_use_singular_wording(client, db):
+    signup(client, opening_date=EARLY)
+    draft = _one_row_import(client, "2026-11-03,Corner Shop,500\n2026-11-04,,\n")
+    client.post(f"/import/{draft}/row/3", data={"action": "skip", "filter": "all"})
+    r = client.post(f"/import/{draft}/commit")
+    batch = int(re.search(r"/import/batch/(\d+)", r.headers["Location"]).group(1))
+    page = client.get(f"/import/batch/{batch}").get_data(as_text=True)
+    assert "<strong>1</strong> transaction imported" in page and "<strong>1</strong> row skipped" in page
+    assert "transactions imported" not in page and "rows skipped" not in page
+    cell = re.search(r'<th scope="row">3</th><td><code>(.*?)</code></td>', page).group(1)
+    assert cell == "2026-11-04" and not cell.endswith("|")                  # empty cells are left out
+    undo = client.get(f"/import/batch/{batch}/undo").get_data(as_text=True)
+    assert "<strong>1</strong> imported transaction is unchanged" in undo
+
+
+def test_import_result_keeps_plural_wording_for_several(client, db):
+    signup(client, opening_date=EARLY)
+    draft = _one_row_import(client, "2026-11-03,Corner Shop,500\n2026-11-04,Chai Corner,200\n")
+    r = client.post(f"/import/{draft}/commit")
+    page = client.get(r.headers["Location"]).get_data(as_text=True)
+    assert "<strong>2</strong> transactions imported" in page and "<strong>0</strong> rows skipped." in page
+    assert "(listed below)" not in page
+
+
+def test_database_unavailable_page_names_the_real_setup_script(client):
+    app = client.application
+    app.extensions["db_error"] = "Can't connect to MySQL server"
+    try:
+        page = client.get("/db-problem").get_data(as_text=True)
+    finally:
+        app.extensions["db_error"] = None
+    assert "<code>backend/app/database/setup_mysql.sql</code>" in page
+    assert "<code>database/setup_mysql.sql</code>" not in page
+
+
+def test_category_confirm_button_is_short_and_buttons_can_wrap(client):
+    login(client, AYESHA)
+    r = client.get("/transactions?q=book+bazaar+cafe")
+    tid = int(re.search(rb'id="t-(\d+)"', r.data).group(1))
+    ver = re.search(rb'name="version" value="(\d+)"', r.data).group(1).decode()
+    page = client.post(f"/transactions/{tid}/category", data={"category_id": "dining", "version": ver}).get_data(as_text=True)
+    label = re.search(r'value="similar">([^<]+)</button>', page).group(1)
+    assert re.fullmatch(r"Change all \d+ &amp; remember", label)
+    css = (Path(__file__).resolve().parents[2] / "frontend/static/css/components.css").read_text(encoding="utf-8")
+    rule = css[css.index(".button, button.primary, button.secondary"):].split("}", 1)[0]
+    assert "white-space: normal" in rule and "max-width: 100%" in rule and "nowrap" not in rule
+
+
+def test_error_page_heading_and_left_aligned_actions(client):
+    login(client, BILAL)
+    page = client.get("/import/batch/999999").get_data(as_text=True)      # a 404 uses the same error card
+    card = page[page.index('class="error-card card"'):]
+    assert '<div class="actions">' in card and 'class="center actions"' not in card
+    src = (Path(__file__).resolve().parents[1] / "app/errors.py").read_text(encoding="utf-8")
+    assert src.count("That request couldn’t be processed") == 2 and "wasn’t right" not in src
+
+
+def test_help_badge_definitions_are_separated(client):
+    login(client, BILAL)
+    page = client.get("/help").get_data(as_text=True)
+    for word in ("Calculated only", "An estimate about the future", "Part history", "A number you chose"):
+        assert re.search(r"</span> — " + word, page), word
+    assert "Synthetic demo data · Not bank-connected or financial advice" in client.get("/").get_data(as_text=True)

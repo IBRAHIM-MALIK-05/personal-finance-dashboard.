@@ -144,6 +144,7 @@ p { margin: 0 0 .75rem; }
 ul, ol { margin: 0 0 .75rem; padding-inline-start: 1.25rem; }
 hr { border: 0; border-top: 1px solid var(--border); margin: 1.25rem 0; }
 code { font-family: var(--font-mono); font-size: .88em; background: var(--surface-3); padding: .1em .35em; border-radius: 3px; }
+table.data td code { overflow-wrap: anywhere; }
 strong { font-weight: 600; }
 
 a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }

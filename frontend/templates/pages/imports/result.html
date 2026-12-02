@@ -8,10 +8,12 @@
 <section class="card" aria-labelledby="res-h">
   <h2 id="res-h">What happened</h2>
   <ul>
-    <li><strong>{{ b.summary.imported }}</strong> transactions imported from {{ b.file_name }} on {{ b.imported_at.strftime('%d %b %Y at %H:%M') }}.</li>
-    <li><strong>{{ b.summary.skipped }}</strong> rows skipped (listed below).</li>
-    {% if b.summary.refunds %}<li>{{ b.summary.refunds }} refund(s) were linked to their category. They reduce spending there; they are not income.</li>{% endif %}
-    {% if b.summary.kept_duplicates %}<li>{{ b.summary.kept_duplicates }} possible duplicate(s) were imported because you chose to keep them.</li>{% endif %}
+    {% set n_imp, n_skip = b.summary.imported, b.summary.skipped %}
+    {% set n_ref, n_dup = b.summary.refunds or 0, b.summary.kept_duplicates or 0 %}
+    <li><strong>{{ n_imp }}</strong> transaction{{ '' if n_imp == 1 else 's' }} imported from {{ b.file_name }} on {{ b.imported_at.strftime('%d %b %Y at %H:%M') }}.</li>
+    <li><strong>{{ n_skip }}</strong> row{{ '' if n_skip == 1 else 's' }} skipped{% if n_skip %} (listed below){% endif %}.</li>
+    {% if n_ref %}<li>{{ n_ref }} refund{{ ' was' if n_ref == 1 else 's were' }} linked to {{ 'its' if n_ref == 1 else 'their' }} category. They reduce spending there; they are not income.</li>{% endif %}
+    {% if n_dup %}<li>{{ n_dup }} possible duplicate{{ ' was' if n_dup == 1 else 's were' }} imported because you chose to keep {{ 'it' if n_dup == 1 else 'them' }}.</li>{% endif %}
     <li>Status: <strong>{{ {'committed': 'Imported', 'undone': 'Undone (all imported rows removed)', 'partial': 'Partly undone (edited rows were kept)'}[b.status] }}</strong>{% if b.undone_at %} on {{ b.undone_at.strftime('%d %b %Y %H:%M') }}{% endif %}</li>
   </ul>
   <div class="actions">
@@ -36,7 +38,7 @@
     <thead><tr><th scope="col">Line</th><th scope="col">Original values</th><th scope="col">Why it needed attention</th></tr></thead>
     <tbody>
     {% for s in b.summary.skipped_rows %}
-    <tr><th scope="row">{{ s.row }}</th><td class="raw">{{ s.raw|join(' | ') }}</td><td>{{ s.reasons|join(' ') or 'You chose to skip it.' }}</td></tr>
+    <tr><th scope="row">{{ s.row }}</th><td><code>{{ s.raw|reject('equalto', '')|join(' | ') or '—' }}</code></td><td>{{ s.reasons|join(' ') or 'You chose to skip it.' }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
