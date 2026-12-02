@@ -112,7 +112,7 @@ def require(actor: Actor, action: str) -> None:
 def list_demo_profiles(conn: Connection) -> list[dict]:
     """Demo personas for the "Try the demo" page.  Real accounts are never listed."""
     return [dict(r._mapping) for r in conn.execute(
-        select(T.profiles).where(T.profiles.c.is_demo).order_by(T.profiles.c.role))]
+        select(T.profiles).where(T.profiles.c.is_demo).order_by(T.profiles.c.id))]
 
 
 def accessible_workspaces(conn: Connection, profile_id: int) -> list[dict]:

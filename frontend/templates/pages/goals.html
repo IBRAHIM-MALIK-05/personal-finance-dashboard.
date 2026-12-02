@@ -3,13 +3,13 @@
 {% import "components/icons.html" as ic %}
 {% block title %}Savings goals{% endblock %}
 {% block content %}
-{% call m.page_header('Savings goals', 'Adding money to a goal sets it aside on paper. Your balance only changes if you also record a transfer to a savings account.') %}
+{% call m.page_header('Savings goals', 'Money set aside on paper. Your balance moves only when you record a transfer.') %}
   {% if actor.can('edit') %}<a class="button" href="#ng-h">{{ ic.icon('plus', 18) }}New goal</a>{% endif %}
 {% endcall %}
 
 {% if not v.goals %}{{ m.empty('No goals yet', 'A goal is something you are saving towards, with a target and a date.', icon='target') }}{% endif %}
 
-<div class="cols-2">
+<div class="cols-2 cols-even">
 {% for p in v.goals %}{% set gl = p.goal %}
 <section class="card" id="g-{{ gl.id }}" aria-labelledby="gh-{{ gl.id }}">
   <div class="card-header">
@@ -18,11 +18,14 @@
   </div>
   <p class="small muted">{{ status_sentence(p) }}</p>
   <div class="goal-progress">
-    <label for="gp-{{ gl.id }}"><span><strong>{{ gl.saved|pkr }}</strong> saved of {{ gl.target|pkr }}</span><strong>{{ p.pct }}%</strong></label>
-    <progress id="gp-{{ gl.id }}" max="100" value="{{ p.pct }}">{{ p.pct }}%</progress>
+    <p class="goal-progress-label" id="gp-{{ gl.id }}-l"><span><strong>{{ gl.saved|pkr }}</strong> saved of {{ gl.target|pkr }}</span><strong>{{ p.pct }}%</strong></p>
+    {% set pct = [[p.pct, 0]|max, 100]|min %}
+    <div class="progress{% if p.done %} progress-done{% endif %}" role="progressbar" aria-labelledby="gp-{{ gl.id }}-l"
+         aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ p.pct }}% saved">
+      <span style="width: {{ pct }}%"></span></div>
   </div>
   <p class="meta-row">{{ ic.icon('calendar', 16) }}<span>Deadline {{ gl.deadline|human }}</span><span>Your plan {{ gl.monthly_plan|pkr }}/month</span></p>
-  <div class="mt-2 mb-0 cols-2">
+  <div class="goal-stats">
     {{ m.figure(p.required_monthly, 'md') }}
     {{ m.figure(p.projected_finish, 'md') }}
   </div>

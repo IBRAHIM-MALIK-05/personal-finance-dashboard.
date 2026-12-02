@@ -1,7 +1,9 @@
-{#- Setup checklist for a new budget.  Each step turns green once it has data. -#}
+{#- Setup checklist for a new budget.  Each step turns green once it has data.
+    Full card while the budget is empty; once transactions exist it folds into a one-line bar
+    (a <details>, so it opens without JavaScript) and stops pushing the overview down. -#}
 {% import "components/icons.html" as ic %}
 
-{% macro checklist(v) -%}
+{% macro _steps(v) -%}
 {% set steps = [
   (v.snap.txns|length > 0, 'Add your transactions',
    'Type them in one by one, or import the CSV file your bank lets you download.',
@@ -16,29 +18,46 @@
    'Something you are saving for, with a target and a date.',
    [('Create a goal', url_for('goals.index') ~ '#ng-h', 'secondary')]),
 ] %}
-{% set done = steps|selectattr(0)|list|length %}
+{{ caller(steps, steps|selectattr(0)|list|length) }}
+{%- endmacro %}
+
+{% macro _list(steps) -%}
+<ol class="checklist">
+  {% for is_done, title, hint, actions in steps %}
+  <li class="{{ 'done' if is_done }}">
+    <span class="step-num" aria-hidden="true">{% if is_done %}✓{% else %}{{ loop.index }}{% endif %}</span>
+    <div class="step-body">
+      <p class="step-title">{{ title }}{% if is_done %}<span class="sr-only"> (done)</span>{% endif %}</p>
+      <p class="step-hint">{{ hint }}</p>
+    </div>
+    {% if not is_done %}
+    <div class="actions">
+      {% for label, href, style in actions %}<a class="button {{ style }}" href="{{ href }}">{{ label }}</a>{% endfor %}
+    </div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{%- endmacro %}
+
+{% macro checklist(v) -%}
+{% call(steps, done) _steps(v) %}
+{% if not v.snap.txns %}
 <section class="card" aria-labelledby="gs-h">
   <div class="card-header">
-    <div><h2 id="gs-h">{{ ic.icon('play', 18) }} Get started</h2>
+    <div><h2 id="gs-h">Get started</h2>
       <p>{{ done }} of {{ steps|length }} done. Each step makes the dashboard more useful.</p></div>
   </div>
-  <ol class="checklist">
-    {% for is_done, title, hint, actions in steps %}
-    <li class="{{ 'done' if is_done }}">
-      <span class="step-num" aria-hidden="true">{% if is_done %}✓{% else %}{{ loop.index }}{% endif %}</span>
-      <div class="step-body">
-        <p class="step-title">{{ title }}{% if is_done %}<span class="sr-only"> (done)</span>{% endif %}</p>
-        <p class="step-hint">{{ hint }}</p>
-      </div>
-      {% if not is_done %}
-      <div class="actions">
-        {% for label, href, style in actions %}<a class="button {{ style }}" href="{{ href }}">{{ label }}</a>{% endfor %}
-      </div>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ol>
+  {{ _list(steps) }}
 </section>
+{% else %}
+<details class="setup-bar">
+  <summary>{{ ic.icon('chevron', 16, 2.2) }}<span>Setup checklist <span class="muted">({{ done }} of {{ steps|length }} done)</span></span>
+    <span class="setup-meter" aria-hidden="true">{% for s in steps %}<i class="{{ 'on' if s[0] }}"></i>{% endfor %}</span></summary>
+  {{ _list(steps) }}
+</details>
+{% endif %}
+{% endcall %}
 {%- endmacro %}
 
 {% macro is_complete(v) -%}

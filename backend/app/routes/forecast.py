@@ -19,10 +19,13 @@ def _as_of() -> date:
     if raw:
         try:
             chosen = date.fromisoformat(raw)
-            if chosen <= today():
-                return chosen
         except ValueError:
             flash("That ‘as of’ date was not valid, so today is used.", "error")
+            return today()
+        if chosen > today():
+            flash("The ‘as of’ date can’t be in the future, so today is used.", "error")
+            return today()
+        return chosen
     return today()
 
 
@@ -32,10 +35,13 @@ def _spending_override() -> dict[str, int] | None:
         return None
     try:
         value = parse_amount(monthly)
-        return {"__total__": value} if value > 0 else None
     except AmountError as e:
         flash(str(e), "error")
         return None
+    if value <= 0:
+        flash("Monthly spending must be more than zero, so the history-based figure is used.", "error")
+        return None
+    return {"__total__": value}
 
 
 @bp.get("/forecast")
@@ -46,4 +52,4 @@ def index():
     chart = cashflow_svg(v.fc, chart_id="fc") if v.snap.txns else ""
     return render_template("pages/forecast.html", v=v, chart=chart, horizon=days,
                            chart_data=chart_points_json(v.fc) if chart else "{}",
-                           as_of=as_of, overrides=overrides)
+                           as_of=as_of, today=today(), overrides=overrides)

@@ -4,7 +4,7 @@
 {% block title %}Forecast{% endblock %}
 {% block content %}
 {% set fc = v.fc %}
-{{ m.page_header('Cash-flow forecast', 'From ' ~ (fc.as_of|human) ~ ' to ' ~ (fc.end|human) ~ '. Everything after the “as of” line is an estimate, not a promise.') }}
+{{ m.page_header('Cash-flow forecast', 'From ' ~ (fc.as_of|human) ~ ' to ' ~ (fc.end|human) ~ ' · after the “as of” line it is an estimate') }}
 
 <form method="get" class="card toolbar" aria-label="Forecast settings">
   <div class="field"><label for="hz">Look ahead</label>
@@ -26,6 +26,7 @@
      If you know your usual figure, enter it:</p>
   <form method="get" class="row-fields">
     <input type="hidden" name="horizon" value="{{ horizon }}">
+    {% if as_of != today %}<input type="hidden" name="as_of" value="{{ as_of.isoformat() }}">{% endif %}
     <div class="field"><label for="ms">My usual monthly spending, excluding bills (Rs)</label>
       <input id="ms" name="monthly_spending" inputmode="decimal" value="{{ request.args.get('monthly_spending', '') }}"></div>
     <div class="actions"><button class="secondary" type="submit">Use this figure</button></div>
@@ -33,13 +34,13 @@
 </section>
 {% endif %}
 {% if overrides %}
-{% call m.flash('info', 'Using your monthly spending figure (' ~ fc.variable.display ~ '). This is a plan, not history.') %}<a href="{{ url_for('forecast.index', horizon=horizon) }}">Go back to history-based figures</a>{% endcall %}
+{% call m.flash('info', 'Using your monthly spending figure (' ~ fc.variable.display ~ '). This is a plan, not history.') %}<a href="{{ url_for('forecast.index', horizon=horizon, as_of=(as_of.isoformat() if as_of != today else None)) }}">Go back to history-based figures</a>{% endcall %}
 {% endif %}
 
-<section class="cols-3" aria-label="Forecast figures">
-  {{ m.figure(fc.closing, 'lg', note='Likely range ' ~ fc.closing_range.display, icon='trend', primary=True) }}
-  {{ m.figure(fc.lowest, 'lg', note='on ' ~ (fc.lowest_point.day|human), icon='alert') }}
-  {{ m.figure(fc.balance_now, 'lg', icon='bank') }}
+<section class="figures" aria-label="Forecast figures">
+  {{ m.figure(fc.closing, 'lg', note='Likely range ' ~ fc.closing_range.display, primary=True) }}
+  {{ m.figure(fc.lowest, 'lg', note='on ' ~ (fc.lowest_point.day|human)) }}
+  {{ m.figure(fc.balance_now, 'lg') }}
 </section>
 
 <section class="card" aria-labelledby="ch-h">
@@ -66,7 +67,7 @@
 <div class="cols-2">
   <section class="card" aria-labelledby="as-h">
     <h2 id="as-h">Assumptions behind this forecast</h2>
-    <ul class="mb-2 assumptions">{% for a in fc.assumptions %}<li>{{ a }}</li>{% endfor %}</ul>
+    <ul class="assumptions">{% for a in fc.assumptions %}<li>{{ a }}</li>{% endfor %}</ul>
     {{ m.figure(fc.variable, 'md') }}
   </section>
   <section class="card" aria-labelledby="ev-h">

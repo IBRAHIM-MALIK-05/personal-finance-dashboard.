@@ -39,8 +39,7 @@
 {% macro sidebar(actor) -%}
 <aside class="sidebar">
   <a class="brand" href="{{ url_for('dashboard.index') }}">
-    <span class="brand-mark">{{ ic.icon('logo', 22, 2.2) }}</span>
-    <span class="brand-name">Budget Dashboard<span class="brand-sub">Personal finance</span></span>
+    <span class="brand-name">Budget Dashboard</span><span class="brand-sub">Personal finance</span>
   </a>
 
   <nav class="nav" aria-label="Main">
@@ -60,13 +59,12 @@
 
   <div class="sidebar-footer">
     {% if actor.is_demo %}
-    <p class="demo-note"><strong>Demo with synthetic data.</strong> Not connected to any bank. Not financial advice.
-      <a href="{{ url_for('auth.signup') }}">Create your own account</a></p>
+    <p class="demo-note">You’re exploring the demo. <a href="{{ url_for('auth.signup') }}">Create your own account</a></p>
     {% endif %}
     <div class="user-card">
       <span class="avatar" aria-hidden="true">{{ actor.name|initials }}</span>
       <span class="user-meta"><span class="user-name">{{ actor.name }}</span>
-        <span class="user-role">{{ actor.email if actor.email else actor.role_label }}</span></span>
+        {% set role_text = actor.email if actor.email else actor.role_label %}<span class="user-role" title="{{ role_text }}">{{ role_text }}</span></span>
       {{ account_action(actor) }}
     </div>
   </div>

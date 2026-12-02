@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 Group = Literal["income", "expense", "transfer"]
@@ -82,8 +83,33 @@ def normalise_payee(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-#: (pattern, category) - patterns are normalised payee fragments.
+#: (pattern, category).  A pattern matches whole words of the normalised payee or description,
+#: so short brand names are safe: "pso" never matches inside another word, "jazz" does not
+#: catch "JazzCash", and "k-electric" / "d watson" match "K-Electric" / "D. Watson".
+#: The first block names real Pakistani merchants; the second keeps the patterns of the
+#: original synthetic data, so older databases and CSV files still categorise the same way.
 SYSTEM_RULES: list[tuple[str, str]] = [
+    # phone and internet
+    ("zong", "phone_internet"), ("jazz", "phone_internet"), ("telenor", "phone_internet"),
+    ("ufone", "phone_internet"), ("ptcl", "phone_internet"), ("nayatel", "phone_internet"),
+    ("stormfiber", "phone_internet"),
+    # subscriptions and fitness
+    ("netflix", "subscriptions"), ("youtube", "subscriptions"), ("spotify", "subscriptions"),
+    ("apple", "subscriptions"), ("icloud", "subscriptions"), ("gym", "subscriptions"),
+    # utilities
+    ("iesco", "utilities"), ("lesco", "utilities"), ("k-electric", "utilities"), ("wapda", "utilities"),
+    ("sngpl", "utilities"), ("ssgc", "utilities"), ("wasa", "utilities"),
+    # food and dining
+    ("foodpanda", "dining"), ("cheezious", "dining"), ("kfc", "dining"),
+    # transport and fuel
+    ("indrive", "transport"), ("careem", "transport"), ("uber", "transport"), ("yango", "transport"),
+    ("pso", "transport"), ("shell", "transport"), ("total parco", "transport"),
+    # shopping, groceries, health, giving
+    ("daraz", "shopping"), ("khaadi", "shopping"), ("outfitters", "shopping"),
+    ("imtiaz", "groceries"), ("carrefour", "groceries"),
+    ("servaid", "health"), ("d watson", "health"), ("shifa", "health"),
+    ("edhi", "giving"), ("saylani", "giving"),
+    # ---- general words and the original synthetic merchants ----
     ("payroll", "salary"),
     ("salary", "salary"),
     ("family transfer", "allowance"),
@@ -122,19 +148,27 @@ SYSTEM_RULES: list[tuple[str, str]] = [
 ]
 
 
+@lru_cache(maxsize=4096)
+def _pattern_key(pattern: str) -> str:
+    """A rule pattern in the same normal form as payees ('K-Electric' -> 'k electric')."""
+    return normalise_payee(pattern)
+
+
 def categorise(payee: str, description: str, rules: list[Rule]) -> tuple[str, Rule | None, str]:
     """Pick a category and say *why*.
 
     Order: user rules before system rules, then higher priority, then the
     longest (most specific) pattern.  Returns (category_id, rule, reason).
     """
-    haystack = f"{normalise_payee(payee)} | {normalise_payee(description)}"
+    # Spaces around both sides make the test whole-word: " pso " is not inside " psoriasis ".
+    haystack = f" {normalise_payee(payee)} | {normalise_payee(description)} "
     ordered = sorted(
         rules,
         key=lambda r: (r.source != "user", -r.priority, -len(r.pattern)),
     )
     for rule in ordered:
-        if rule.pattern and rule.pattern in haystack:
+        key = _pattern_key(rule.pattern)
+        if key and f" {key} " in haystack:
             who = "your rule" if rule.source == "user" else "built-in rule"
             return rule.category_id, rule, f"Matched {who} “{rule.pattern}”"
     return "uncategorised", None, "No rule matched"

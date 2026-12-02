@@ -7,7 +7,8 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent      # backend/
 FRONTEND_DIR = BACKEND_DIR.parent / "frontend"              # frontend/
-DATABASE_DIR = BACKEND_DIR.parent / "database"              # database/: SQL scripts (+ local SQLite file)
+SQL_DIR = BACKEND_DIR / "app" / "database"                  # setup_mysql.sql, account_admin.sql
+INSTANCE_DIR = BACKEND_DIR / "instance"                     # local SQLite file when MySQL is not set (git-ignored)
 TEMPLATE_DIR = FRONTEND_DIR / "templates"
 STATIC_DIR = FRONTEND_DIR / "static"
 ENV_FILE = BACKEND_DIR / ".env"                             # private settings (git-ignored)

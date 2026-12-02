@@ -3,13 +3,17 @@
 {% import "components/icons.html" as ic %}
 {% block title %}What-if{% endblock %}
 {% block content %}
-{{ m.page_header('What-if scenarios', 'Try changes safely. Nothing here changes your real transactions or bills.') }}
+{{ m.page_header('What-if scenarios', 'Test changes against your forecast. Your real data is never touched.') }}
 
+{#- Left: the change builder and, once there is one, the comparison chart.  Right: the list. -#}
 <div class="cols-main">
+<div class="stack">
 <section class="card" aria-labelledby="add-h">
   <h2 id="add-h">Add a change</h2>
+  {#- Without JavaScript all four forms are shown; with it, tabs show one at a time. -#}
+  <div class="change-forms" data-tabs data-tabs-label="Kind of change">
 
-  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form">
+  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form" id="wf-cancel" data-tab-label="Cancel bill">
     {{ csrf_field() }}<input type="hidden" name="kind" value="cancel_bill">
     <h3>{{ ic.icon('x', 18) }}Cancel a recurring bill</h3>
     <div class="row-fields">
@@ -19,7 +23,7 @@
     </div>
   </form>
 
-  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form">
+  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form" id="wf-scale" data-tab-label="Adjust category">
     {{ csrf_field() }}<input type="hidden" name="kind" value="scale_category">
     <h3>{{ ic.icon('pie', 18) }}Spend more or less on a category</h3>
     <div class="row-fields">
@@ -32,7 +36,7 @@
     <button class="secondary" type="submit">Add: change spending</button>
   </form>
 
-  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form">
+  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form" id="wf-oneoff" data-tab-label="One-off">
     {{ csrf_field() }}<input type="hidden" name="kind" value="one_off">
     <h3>{{ ic.icon('calendar', 18) }}A one-off item</h3>
     <div class="row-fields">
@@ -46,7 +50,7 @@
     <button class="secondary" type="submit">Add: one-off item</button>
   </form>
 
-  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form">
+  <form method="post" action="{{ url_for('whatif.add') }}" class="change-form" id="wf-recurring" data-tab-label="New recurring">
     {{ csrf_field() }}<input type="hidden" name="kind" value="add_recurring">
     <h3>{{ ic.icon('repeat', 18) }}A new regular item</h3>
     <div class="row-fields">
@@ -62,7 +66,29 @@
       <label class="choice"><input type="radio" name="direction" value="in"> In</label></fieldset>
     <button class="secondary" type="submit">Add: regular item</button>
   </form>
+  </div>
 </section>
+
+{% if chart %}
+<section class="card" aria-labelledby="cmp-h">
+  <div class="card-header"><div><h2 id="cmp-h">Forecast with and without your changes</h2><p>Next {{ horizon }} days</p></div></div>
+  {{ m.chart_block(chart, chart_data, 'wi', 'Balance forecast: current plan dashed, what-if dotted', compare=(alt is not none)) }}
+  {% if alt %}
+  <div class="mt-2 table-wrap">
+  <table class="data">
+    <caption>Comparison at the end of the period</caption>
+    <thead><tr><th scope="col"></th><th class="num" scope="col">Without changes</th><th class="num" scope="col">With changes</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Balance on {{ v.fc.end|human }}</th><td class="num">{{ v.fc.closing.display }}</td><td class="num">{{ alt.closing.display }}</td></tr>
+      <tr><th scope="row">Lowest balance</th><td class="num">{{ v.fc.lowest.display }}</td><td class="num">{{ alt.lowest.display }}</td></tr>
+      <tr><th scope="row">Monthly variable spending</th><td class="num">{{ v.fc.variable.display }}</td><td class="num">{{ alt.variable.display }}</td></tr>
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+</div>
 
 <section class="card" id="result" aria-labelledby="res-h">
   <h2 id="res-h">Your changes {% if adjs %}<span class="count-pill">{{ adjs|length }}</span>{% endif %}</h2>
@@ -74,7 +100,7 @@
         <button class="link" type="submit">Remove<span class="sr-only"> {{ text }}</span></button></form></li>
     {% endfor %}
   </ol>
-  {% if delta %}{{ m.figure(delta, 'lg', icon='split', primary=True) }}{% endif %}
+  {% if delta %}{{ m.figure(delta, 'lg', primary=True) }}{% endif %}
   <form class="actions" method="post" action="{{ url_for('whatif.clear') }}">{{ csrf_field() }}<button class="secondary" type="submit">Clear all changes</button></form>
   {% if actor.can('edit') %}
   <form method="post" action="{{ url_for('whatif.save') }}" class="row-fields card-footer">
@@ -103,23 +129,4 @@
 </section>
 </div>
 
-{% if chart %}
-<section class="card" aria-labelledby="cmp-h">
-  <div class="card-header"><div><h2 id="cmp-h">Forecast with and without your changes</h2><p>Next {{ horizon }} days</p></div></div>
-  {{ m.chart_block(chart, chart_data, 'wi', 'Balance forecast: current plan dashed, what-if dotted', compare=(alt is not none)) }}
-  {% if alt %}
-  <div class="mt-2 table-wrap">
-  <table class="data">
-    <caption>Comparison at the end of the period</caption>
-    <thead><tr><th scope="col"></th><th class="num" scope="col">Without changes</th><th class="num" scope="col">With changes</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Balance on {{ v.fc.end|human }}</th><td class="num">{{ v.fc.closing.display }}</td><td class="num">{{ alt.closing.display }}</td></tr>
-      <tr><th scope="row">Lowest balance</th><td class="num">{{ v.fc.lowest.display }}</td><td class="num">{{ alt.lowest.display }}</td></tr>
-      <tr><th scope="row">Monthly variable spending</th><td class="num">{{ v.fc.variable.display }}</td><td class="num">{{ alt.variable.display }}</td></tr>
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-</section>
-{% endif %}
 {% endblock %}

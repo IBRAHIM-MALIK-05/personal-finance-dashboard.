@@ -80,28 +80,48 @@ def _signed(form, amount: int) -> int:
     return amount if form.get("direction") == "in" else -amount
 
 
-def _adjustment_from(form) -> Adjustment:
-    """Build one adjustment from a posted form, or raise ValueError with a friendly message."""
+def _amount(form) -> int:
+    """A positive amount from the form; zero changes nothing, so it is refused."""
+    amount = abs(parse_amount(form.get("amount")))
+    if amount == 0:
+        raise ValueError("Enter an amount greater than zero.")
+    return amount
+
+
+def _bill_id(form, active_bills: set[int]) -> int:
+    bill_id = form.get("bill_id", type=int)
+    if not active_bills:
+        raise ValueError("There are no active recurring bills to change. Add one on the Bills page first.")
+    if bill_id not in active_bills:
+        raise ValueError("Choose one of your active recurring bills.")
+    return bill_id
+
+
+def _adjustment_from(form, active_bills: set[int]) -> Adjustment:
+    """Build one adjustment from a posted form, or raise ValueError with a friendly message.
+    active_bills: ids of the workspace's active recurring bills (the ones a change may name)."""
     kind = form.get("kind")
     if kind == "cancel_bill":
-        return Adjustment("cancel_bill", bill_id=form.get("bill_id", type=int))
+        return Adjustment("cancel_bill", bill_id=_bill_id(form, active_bills))
     if kind == "change_bill":
-        return Adjustment("change_bill", bill_id=form.get("bill_id", type=int),
-                          amount=abs(parse_amount(form.get("amount"))))
+        return Adjustment("change_bill", bill_id=_bill_id(form, active_bills), amount=_amount(form))
     if kind == "scale_category":
-        pct = int(form.get("percent", "0"))
+        try:
+            pct = int((form.get("percent") or "").strip().rstrip("%"))
+        except ValueError:
+            raise ValueError("Enter the change as a whole number of percent, for example -20 or 15.") from None
         if not -100 <= pct <= 300:
             raise ValueError("Use a change between -100% and +300%.")
         if form.get("category_id") not in CATEGORIES:
             raise ValueError("Choose a category.")
         return Adjustment("scale_category", category_id=form.get("category_id"), percent=pct)
     if kind == "one_off":
-        amount = abs(parse_amount(form.get("amount")))
+        amount = _amount(form)
         on = _future_date(form.get("on", ""), "Choose a date after today.")
         return Adjustment("one_off", amount=_signed(form, amount), on=on,
                           label=sanitize_text(form.get("label", ""), 60).value or "One-off")
     if kind == "add_recurring":
-        amount = abs(parse_amount(form.get("amount")))
+        amount = _amount(form)
         on = _future_date(form.get("on", ""), "Choose a start date after today.")
         cadence = form.get("cadence") if form.get("cadence") in CADENCES else "monthly"
         return Adjustment("add_recurring", amount=_signed(form, amount), on=on, cadence=cadence,
@@ -112,7 +132,9 @@ def _adjustment_from(form) -> Adjustment:
 @bp.post("/whatif/add")
 def add():
     try:
-        adjustment = _adjustment_from(request.form)
+        with get_db().read() as conn:
+            active_bills = {b.id for b in S.load_snapshot(conn, g.actor).bills if b.active}
+        adjustment = _adjustment_from(request.form, active_bills)
     except (ValueError, AmountError, DateParseError) as e:
         flash(str(e), "error")
         return redirect(url_for("whatif.index"))

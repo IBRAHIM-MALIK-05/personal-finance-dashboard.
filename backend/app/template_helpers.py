@@ -32,6 +32,12 @@ def register_template_helpers(app: Flask) -> None:
     def category_name(category_id):
         return name_of(category_id)
 
+    @app.template_filter("catdot")
+    def category_dot(category_id):
+        """Decorative dot for scanning lists; the category's name is always written beside it."""
+        number = CATEGORIES[category_id].number if category_id in CATEGORIES else 16
+        return Markup(f'<span class="cat-dot c{number % 8}" aria-hidden="true"></span>')
+
     @app.template_filter("initials")
     def initials(name):
         return _initials(name or "")

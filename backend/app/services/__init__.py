@@ -31,6 +31,7 @@ from .demo_data import clear_workspace, reset_database, reset_demo_data, seed_da
 from .ledger import (
     Snapshot, TxnPage, add_bill, add_transaction, confirm_payment, delete_bill, delete_transaction, get_bill,
     get_txn_row, kind_for, list_transactions, load_rules, load_snapshot, recategorise, set_bill_active,
+    transaction_months,
     similar_transactions, update_bill, update_transaction,
 )
 from .planning import (

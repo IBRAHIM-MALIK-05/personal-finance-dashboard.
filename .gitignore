@@ -7,7 +7,7 @@ __pycache__/
 # Private settings, local database and generated files
 backend/.env
 backend/generated-data/
-database/*.db
+backend/instance/
 
 # Course material is kept outside this repository
 *.docx

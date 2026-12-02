@@ -6,7 +6,7 @@ Backend layout (``backend/app``):
     context.py           per-request context: database, today, CSRF, current actor
     errors.py            error pages
     template_helpers.py  Jinja filters and globals
-    database/            schema, connection, synthetic seed data
+    database/            schema, connection, migrations, seed data and the MySQL scripts
     engine/              pure calculations (no database, no Flask)
     charts/              SVG charts drawn by code
     services/            permission-checked reads and writes
@@ -40,7 +40,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     if "DATABASE_URL" in overrides:
         url, description = overrides["DATABASE_URL"], overrides.get("DB_DESCRIPTION", "test")
     else:
-        url, description = database_url(config.BACKEND_DIR, config.DATABASE_DIR)
+        url, description = database_url(config.BACKEND_DIR, config.INSTANCE_DIR)
 
     app.config.update(
         SECRET_KEY=overrides.get("SECRET_KEY") or config.secret_key(),

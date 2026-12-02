@@ -108,7 +108,7 @@ profiles = Table(
     created_at(),
     # Soft delete.  is_deleted: 0 = active, 1 = deleted by its owner.  The account can't log in,
     # but every record is kept; the email moves to deleted_email so the address can sign up again.
-    # Restore / permanent delete happen in the database: see database/account_admin.sql.
+    # Restore / permanent delete happen in the database: see account_admin.sql in this folder.
     Column("is_deleted", Boolean, nullable=False, server_default=text("0")),
     Column("deleted_at", DateTime, nullable=True),
     Column("deleted_email", String(254), nullable=True),
@@ -130,7 +130,7 @@ workspaces = Table(
 
 # One row per soft-deleted account: the place to check which accounts are deleted.
 # Written in the same transaction that sets profiles.is_deleted = 1; the row is removed when the
-# account is restored or permanently purged (see database/account_admin.sql).
+# account is restored or permanently purged (see account_admin.sql in this folder).
 deleted_accounts = Table(
     "deleted_accounts", metadata,
     Column("profile_id", ID, ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True),

@@ -46,7 +46,7 @@
   <p class="raw" aria-label="Original values">{{ r.raw|join(' | ') }}</p>
   {% if r.posted_on or r.amount is not none %}
   <p>Will import as: <strong>{{ r.posted_on|human if r.posted_on else 'date unknown' }}</strong> ·
-    {{ r.payee }} · {% if r.amount is not none %}<strong>{{ r.amount|pkr(signed=True) }}</strong> ({{ 'money in' if r.amount > 0 else 'money out' }}){% endif %}
+    {{ r.payee }}{% if r.amount is not none %} · <strong>{{ r.amount|pkr(signed=True) }}</strong> ({{ 'money in' if r.amount > 0 else 'money out' }}){% endif %}
     · {{ r.category_id|cat }} <span class="muted">({{ r.category_reason }})</span>{% if r.kind == 'refund' %} · <span class="badge">Refund</span>{% endif %}</p>
   {% endif %}
   {% if r.issues %}
@@ -68,21 +68,36 @@
   {% if r.status == 'error' %}
   <form method="post" action="{{ url_for('imports.decide_row', draft_id=draft.id, row_no=r.row_no) }}">
     {{ csrf_field() }}<input type="hidden" name="action" value="fix"><input type="hidden" name="filter" value="{{ current }}">
+    {# A fix that still has errors keeps what the person typed, not the file's original cells. #}
+    {% set ov = settings.overrides.get(r.row_no, {}) %}
+    {% set cells = {} %}
+    {% for name in ('date', 'amount', 'debit', 'credit') %}
+      {% set idx = a.mapping.get(name) %}
+      {% set _ = cells.update({name: ov[name] if name in ov else (r.raw[idx] if idx is not none and idx < r.raw|length else '')}) %}
+    {% endfor %}
     <div class="row-fields">
-      <div class="field"><label for="fd-{{ r.row_no }}">Date</label><input id="fd-{{ r.row_no }}" name="date" value="{{ r.posted_on.isoformat() if r.posted_on else r.raw[a.mapping.date] if a.mapping.date is defined and a.mapping.date < r.raw|length else '' }}"></div>
-      <div class="field"><label for="fs-{{ r.row_no }}">Description</label><input id="fs-{{ r.row_no }}" name="description" value="{{ r.description }}" maxlength="120"></div>
-      <div class="field"><label for="fa-{{ r.row_no }}">Amount as written in the file</label><input id="fa-{{ r.row_no }}" name="amount" value="{{ r.raw[a.mapping.amount] if a.mapping.amount is defined and a.mapping.amount < r.raw|length else '' }}"></div>
+      <div class="field"><label for="fd-{{ r.row_no }}">Date</label><input id="fd-{{ r.row_no }}" name="date" value="{{ ov.date if 'date' in ov else (r.posted_on.isoformat() if r.posted_on else cells.date) }}"></div>
+      <div class="field"><label for="fs-{{ r.row_no }}">Description</label><input id="fs-{{ r.row_no }}" name="description" value="{{ ov.description if 'description' in ov else r.description }}" maxlength="120"></div>
+      {% if a.sign == 'split' %}
+      <div class="field"><label for="fo-{{ r.row_no }}">Money out as written in the file</label><input id="fo-{{ r.row_no }}" name="debit" value="{{ cells.debit }}"></div>
+      <div class="field"><label for="fi-{{ r.row_no }}">Money in as written in the file</label><input id="fi-{{ r.row_no }}" name="credit" value="{{ cells.credit }}"></div>
+      {% else %}
+      <div class="field"><label for="fa-{{ r.row_no }}">Amount as written in the file</label><input id="fa-{{ r.row_no }}" name="amount" value="{{ cells.amount }}"></div>
+      {% endif %}
     </div>
-    <div class="actions"><button class="secondary" type="submit">Save fix<span class="sr-only"> for line {{ r.row_no }}</span></button></div>
+    <div class="actions"><button class="secondary" type="submit">Save fix<span class="sr-only"> for line {{ r.row_no }}</span></button>
+      <button class="secondary" form="dec-{{ r.row_no }}" name="action" value="skip">Skip this row<span class="sr-only"> line {{ r.row_no }}</span></button></div>
   </form>
   {% endif %}
 
-  <form method="post" action="{{ url_for('imports.decide_row', draft_id=draft.id, row_no=r.row_no) }}" class="actions">
+  {% set skip_inline = r.status == 'error' %}
+  <form method="post" action="{{ url_for('imports.decide_row', draft_id=draft.id, row_no=r.row_no) }}" id="dec-{{ r.row_no }}" class="{{ 'decide-only' if skip_inline else 'actions' }}">
     {{ csrf_field() }}<input type="hidden" name="filter" value="{{ current }}">
     {% if r.status in ('needs_decision',) %}
       <button class="primary" name="action" value="import">Import it{% if r.duplicate_of or r.duplicate_of_row %} anyway (it’s a real, separate transaction){% endif %}<span class="sr-only"> line {{ r.row_no }}</span></button>
     {% endif %}
-    {% if r.status != 'skipped' %}
+    {% if skip_inline %}
+    {% elif r.status != 'skipped' %}
       <button class="secondary" name="action" value="skip">Skip this row<span class="sr-only"> line {{ r.row_no }}</span></button>
     {% else %}
       <button class="secondary" name="action" value="undecide">Don’t skip<span class="sr-only"> line {{ r.row_no }}</span></button>

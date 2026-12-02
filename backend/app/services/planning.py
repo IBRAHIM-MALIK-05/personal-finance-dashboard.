@@ -57,7 +57,7 @@ def add_goal(db: Database, actor: Actor, form: dict, today: date) -> None:
     if not name:
         errors["name"] = "Name the goal, for example ‘New laptop’."
     target, e1 = validate_money_field(form.get("target"), "Target")
-    plan, e2 = validate_money_field(form.get("monthly_plan") or "0", "Monthly plan", allow_zero=True)
+    plan, e2 = validate_money_field((form.get("monthly_plan") or "").strip() or "0", "Monthly plan", allow_zero=True)
     if e1:
         errors["target"] = e1
     if e2:

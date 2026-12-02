@@ -114,6 +114,14 @@ def list_transactions(conn: Connection, actor: Actor, *, q: str = "", category: 
     return TxnPage([dict(r._mapping) for r in rows], total, page, per_page)
 
 
+def transaction_months(conn: Connection, actor: Actor) -> set[str]:
+    """Every month (YYYY-MM) that has at least one transaction in this workspace."""
+    require(actor, "view_details")
+    t = T.transactions
+    days = conn.execute(select(t.c.posted_on).where(t.c.workspace_id == actor.workspace_id).distinct()).scalars()
+    return {f"{d.year:04d}-{d.month:02d}" for d in days}
+
+
 def add_transaction(db: Database, actor: Actor, form: dict, today: date) -> int:
     require(actor, "edit")
     res = validate_transaction(form, today)
@@ -179,11 +187,20 @@ def delete_transaction(db: Database, actor: Actor, txn_id: int, version: int) ->
 def similar_transactions(conn: Connection, actor: Actor, txn: dict) -> list[int]:
     """Other transactions from the same payee whose category was set by a rule
     (never ones the person chose by hand)."""
+    return [r.id for r in _similar_rows(conn, actor, txn)]
+
+
+def _similar_rows(conn: Connection, actor: Actor, txn: dict) -> list:
+    """(id, amount) of rule-categorised transactions whose payee normalises to the same key.
+    A payee that normalises to nothing (e.g. 'POS 4471') has no reliable key: nothing is similar."""
     key = normalise_payee(txn["payee"])
-    rows = conn.execute(select(T.transactions.c.id, T.transactions.c.payee, T.transactions.c.category_source)
+    if not key:
+        return []
+    rows = conn.execute(select(T.transactions.c.id, T.transactions.c.payee, T.transactions.c.amount,
+                               T.transactions.c.category_source)
                         .where(T.transactions.c.workspace_id == actor.workspace_id,
                                T.transactions.c.id != txn["id"])).all()
-    return [r.id for r in rows if normalise_payee(r.payee) == key and r.category_source != "user"]
+    return [r for r in rows if normalise_payee(r.payee) == key and r.category_source != "user"]
 
 
 def recategorise(db: Database, actor: Actor, txn_id: int, category_id: str, version: int,
@@ -195,12 +212,15 @@ def recategorise(db: Database, actor: Actor, txn_id: int, category_id: str, vers
         raise ValidationFailed({"category_id": "Choose a category from the list."})
     with db.write() as conn:
         row = get_txn_row(conn, actor, txn_id)
+        # kind follows the category (as in update_transaction): a transfer is not spending,
+        # money back in a spending category is a refund.
         versioned_update(conn, T.transactions, txn_id, actor.workspace_id, version,
-                          {"category_id": category_id, "category_source": "user", "updated_at": now()},
+                          {"category_id": category_id, "category_source": "user",
+                           "kind": kind_for(category_id, row["amount"]), "updated_at": now()},
                           attempted={"category_id": category_id})
         changed = 1
-        if apply_to_similar:
-            pattern = normalise_payee(row["payee"])
+        pattern = normalise_payee(row["payee"])
+        if apply_to_similar and pattern:  # an empty pattern would match every payee
             exists = conn.execute(select(T.rules.c.id).where(
                 T.rules.c.workspace_id == actor.workspace_id, T.rules.c.pattern == pattern,
                 T.rules.c.source == "user")).first()
@@ -210,15 +230,14 @@ def recategorise(db: Database, actor: Actor, txn_id: int, category_id: str, vers
                 conn.execute(insert(T.rules).values(workspace_id=actor.workspace_id, pattern=pattern,
                                                     category_id=category_id, priority=10, source="user",
                                                     created_at=now()))
-            ids = similar_transactions(conn, actor, row)
-            if ids:
-                conn.execute(update(T.transactions).where(T.transactions.c.id.in_(ids)).values(
-                    category_id=category_id, category_source="rule", updated_at=now(),
-                    version=T.transactions.c.version + 1))
-            changed += len(ids)
+            for r in _similar_rows(conn, actor, row):  # each keeps its own sign, so its own kind
+                conn.execute(update(T.transactions).where(T.transactions.c.id == r.id).values(
+                    category_id=category_id, category_source="rule", kind=kind_for(category_id, r.amount),
+                    updated_at=now(), version=T.transactions.c.version + 1))
+                changed += 1
         audit(conn, actor, "category.correct",
               f"{row['payee']}: {CATEGORIES[row['category_id']].name} → {CATEGORIES[category_id].name}"
-              + (f" (+{changed - 1} similar, rule saved)" if apply_to_similar else ""))
+              + (f" (+{changed - 1} similar, rule saved)" if apply_to_similar and pattern else ""))
     return changed
 
 

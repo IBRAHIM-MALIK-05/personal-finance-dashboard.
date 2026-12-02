@@ -3,6 +3,7 @@ CSV import analysis, input validation and the SVG charts.
 """
 from datetime import date, timedelta
 import json
+import re
 
 import pytest
 
@@ -444,3 +445,179 @@ def test_budget_bar_shows_over_with_pattern_and_text():
     s = budget_status(Budget(1, "dining", 500_000), txns, [], variable_assumptions(txns, [], AS_OF), AS_OF)
     svg = budget_bar_svg(s, "x")
     assert 'class="overflow"' in svg and "Over budget" in svg
+
+
+# ================================================================================================
+# Regression tests for the bug-fix round (each names the bug it guards against)
+# ================================================================================================
+
+from app.charts.bars import variance_svg  # noqa: E402
+from app.engine.budgets import VarianceRow  # noqa: E402
+from app.engine.categories import normalise_payee  # noqa: E402
+from app.engine.money import format_rupees_input  # noqa: E402
+
+
+@pytest.mark.parametrize("paisa, shown", [
+    (150_000_000, "1500000"),      # Rs 15 lakh: no "1.5e+06"
+    (12_345_678, "123456.78"),     # 8 significant digits: no rounding to 123457
+    (0, "0"),
+    (-50_000, "-500"),
+    (-5, "-0.05"),
+    (9_950, "99.5"),
+    (10_000_000_000, "100000000"),  # the largest amount the app accepts
+])
+def test_rupee_form_values_round_trip_exactly(paisa, shown):
+    """Bug 1: the settings form showed balances with :g, which parse_amount then rejected."""
+    assert format_rupees_input(paisa) == shown
+    assert parse_amount(shown) == paisa
+
+
+def _forecast_with_what_ifs(adjustments):
+    common = dict(opening_balance=0, opening_date=date(2026, 7, 1), txns=history(),
+                  bills=[rent(), salary()], as_of=AS_OF, horizon_days=30)
+    base = build_forecast(**common)
+    return base, SC.run(**common, assumptions=base.assumption_set, adjustments=adjustments)
+
+
+def _input_total(explained):
+    return sum(parse_amount(i.value) for i in explained.inputs)
+
+
+def test_closing_inputs_add_up_without_counting_what_ifs_twice():
+    """Bug 5: what-if events were in 'Scheduled income/bills' AND in their own line."""
+    base, alt = _forecast_with_what_ifs([
+        Adjustment("one_off", amount=-2_000_000, on=AS_OF + timedelta(days=3), label="Laptop"),
+        Adjustment("one_off", amount=500_000, on=AS_OF + timedelta(days=4), label="Gift"),
+        Adjustment("add_recurring", amount=-300_000, on=AS_OF + timedelta(days=5), cadence="weekly",
+                   label="Tuition"),
+    ])
+    assert _input_total(base.closing) == base.closing.value
+    assert _input_total(alt.closing) == alt.closing.value
+    what_if_events = [e for e in alt.events if e.source == "what-if"]
+    assert len(what_if_events) == 2 + 4  # two one-offs; tuition on days 5, 12, 19 and 26
+    labels = [i.label for i in alt.closing.inputs]
+    assert f"What-if changes ({len(what_if_events)} items)" in labels
+    # the scheduled lines and cards hold only the real recurring items
+    assert alt.scheduled_in.value == base.scheduled_in.value
+    assert alt.scheduled_out.value == base.scheduled_out.value
+    assert labels[1:3] == [i.label for i in base.closing.inputs[1:3]]
+    assert not any("What-if" in i.label for i in alt.scheduled_out.inputs + alt.scheduled_in.inputs)
+
+
+def test_forecast_before_the_opening_date_keeps_chart_and_reader_in_step():
+    """Bug 6: as_of before the opening date left history empty, so the SVG and the
+    keyboard reader's JSON used different first days."""
+    opening = date(2026, 9, 1)
+    txns = [Txn(None, date(2026, 9, 1 + i % 28), -100_000, "Shop", category_id="groceries") for i in range(60)]
+    early = opening - timedelta(days=10)
+    fc = build_forecast(opening_balance=5_000_000, opening_date=opening, txns=txns, bills=[],
+                        as_of=early, horizon_days=30)
+    assert fc.history == [(early, fc.balance_now.value)]
+    data = json.loads(chart_points_json(fc))
+    assert len(data["points"]) == len(fc.history) + len(fc.points)
+    assert data["points"][0]["x"] == 0                       # the as-of day is the first position
+    svg = cashflow_svg(fc, chart_id="early")
+    as_of_x = float(re.search(r'<line class="asof" x1="([-\d.]+)"', svg).group(1))
+    assert as_of_x == data["points"][0]["x"] == 0            # line and cursor agree (was negative)
+
+
+def test_chart_and_reader_agree_on_the_as_of_position():
+    fc = _fc()
+    data = json.loads(chart_points_json(fc))
+    as_of_x = float(re.search(r'<line class="asof" x1="([-\d.]+)"', cashflow_svg(fc)).group(1))
+    assert data["points"][0]["x"] == 0
+    assert data["points"][len(fc.history) - 1]["x"] == pytest.approx(as_of_x, abs=0.1)
+
+
+def test_variance_chart_never_draws_negative_ticks():
+    """Bug 12: a category with net refunds (negative this month) made negative x ticks."""
+    rows = [VarianceRow("shopping", "Shopping", -40_000, 0, -40_000, None),
+            VarianceRow("dining", "Dining", 0, 0, 0, None)]
+    svg = variance_svg(rows, "v")
+    tick_xs = [float(v) for v in re.findall(r'<line class="grid" x1="([-\d.]+)"', svg)]
+    assert tick_xs and min(tick_xs) == 0
+    assert "-Rs" not in "".join(re.findall(r'<text class="axis"[^>]*>([^<]*)<', svg))
+    assert all(float(w) >= 0 for w in re.findall(r'width="([-\d.]+)"', svg))
+    assert all(float(v) >= 0 for v in re.findall(r'class="typical" x1="([-\d.]+)"', svg))
+
+
+def test_variance_chart_with_only_zero_rows_still_has_a_scale():
+    svg = variance_svg([VarianceRow("dining", "Dining", 0, 0, 0, None)], "z")
+    assert len(re.findall(r'<line class="grid"', svg)) >= 2
+
+
+def test_refund_words_in_payee_only_files_are_detected():
+    """Bug 11: a file with a Payee column but no Description never found refunds."""
+    body = ("Date,Payee,Amount\n"
+            "2026-11-01,Bazaar Online,3000\n"
+            "2026-11-04,REFUND Bazaar Online,-1000\n")
+    a = I.analyse(body, I.Settings(sign="positive_is_out"), [], RULES, AS_OF)
+    assert "description" not in a.mapping and "payee" in a.mapping
+    purchase, refund = a.rows
+    assert refund.kind == "refund" and refund.amount == 100000
+    wrong = I.analyse("Date,Payee,Amount\n2026-11-04,Refund Bazaar Online,1000\n",
+                      I.Settings(sign="positive_is_out"), [], RULES, AS_OF)
+    assert wrong.rows[0].has("REFUND_SIGN")  # the wrong-sign warning works without a description too
+
+
+SPLIT = ("Date,Description,Debit,Credit\n"
+         "2026-11-01,Mega Mart,2500,\n"
+         "2026-11-02,Salary payroll,,90000\n"
+         "2026-11-03,Broken row,abc,\n"
+         "2026-11-04,Also broken,,\n")
+
+
+def test_split_debit_credit_file_is_read_and_error_rows_can_be_fixed():
+    """Bug 3: error rows in separate money-in / money-out files could never be fixed."""
+    a = I.analyse(SPLIT, I.Settings(sign="split"), [], RULES, AS_OF)
+    assert a.mapping == {"date": 0, "description": 1, "debit": 2, "credit": 3}
+    ok_out, ok_in, bad, empty = a.rows
+    assert ok_out.amount == -250000 and ok_in.amount == 9000000
+    assert bad.status == "error" and bad.has("AMOUNT_INVALID")
+    assert empty.status == "error" and empty.has("AMOUNT_ZERO")
+    fixed = I.analyse(SPLIT, I.Settings(sign="split", overrides={
+        4: {"debit": "300", "credit": ""},       # money out
+        5: {"debit": "", "credit": "1,200"},     # money in
+    }), [], RULES, AS_OF)
+    assert [r.status for r in fixed.rows] == ["ready"] * 4
+    assert fixed.rows[2].amount == -30000 and fixed.rows[3].amount == 120000
+    # a single signed amount typed as a fix still works after switching to split columns
+    single = I.analyse(SPLIT, I.Settings(sign="split", overrides={4: {"amount": "-300"}}), [], RULES, AS_OF)
+    assert single.rows[2].amount == -30000 and single.rows[2].status == "ready"
+
+
+def test_future_dated_row_needs_a_decision():
+    a = analyse("2026-12-01,Mega Mart,100,\n", sign="positive_is_out")
+    assert a.rows[0].has("DATE_FUTURE") and a.rows[0].status == "needs_decision" and not a.can_commit
+    assert analyse("2026-12-01,Mega Mart,100,\n", sign="positive_is_out", decisions={2: "import"}).can_commit
+
+
+@pytest.mark.parametrize("payee", ["POS 4471", "1234", "---", ""])
+def test_payees_without_a_name_have_no_matching_key(payee):
+    assert normalise_payee(payee) == ""
+
+
+@pytest.mark.parametrize("text,category", [
+    ("Zong", "phone_internet"), ("Jazz monthly bundle", "phone_internet"), ("PTCL Broadband", "phone_internet"),
+    ("Nayatel", "phone_internet"), ("StormFiber", "phone_internet"), ("Netflix", "subscriptions"),
+    ("YouTube Premium", "subscriptions"), ("Spotify", "subscriptions"), ("Apple iCloud", "subscriptions"),
+    ("Gym Membership", "subscriptions"), ("IESCO Electricity", "utilities"), ("K-Electric bill", "utilities"),
+    ("LESCO", "utilities"), ("SNGPL Gas", "utilities"), ("SSGC", "utilities"), ("WASA water", "utilities"),
+    ("Foodpanda", "dining"), ("Cheezious", "dining"), ("KFC", "dining"), ("inDrive", "transport"),
+    ("Careem", "transport"), ("Uber", "transport"), ("Yango", "transport"), ("PSO Fuel", "transport"),
+    ("Shell petrol", "transport"), ("Total Parco", "transport"), ("Daraz", "shopping"), ("Khaadi", "shopping"),
+    ("Outfitters", "shopping"), ("Imtiaz Super Market", "groceries"), ("Carrefour", "groceries"),
+    ("Servaid Pharmacy", "health"), ("D. Watson", "health"), ("Shifa Clinic", "health"),
+    ("Edhi Foundation", "giving"), ("Saylani Welfare", "giving"),
+    # the original synthetic names still work (old databases and CSV files)
+    ("Zing Mobile", "phone_internet"), ("StreamFlix", "subscriptions"), ("QuickBite Delivery", "dining"),
+    ("Mega Mart", "groceries"), ("Bazaar Online", "shopping"), ("PetroOne", "transport"),
+])
+def test_real_and_legacy_merchants_categorise(text, category):
+    assert categorise(text, "", RULES)[0] == category
+
+
+@pytest.mark.parametrize("text", ["Psoriasis cream", "JazzCash wallet top-up", "Shellfish market", "Applebee"])
+def test_short_brand_patterns_only_match_whole_words(text):
+    cat, rule, _ = categorise(text, "", RULES)
+    assert rule is None or rule.pattern not in ("pso", "jazz", "shell", "apple"), (text, rule)

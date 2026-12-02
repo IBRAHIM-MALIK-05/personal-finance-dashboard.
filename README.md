@@ -32,7 +32,10 @@ backend/                     Python (Flask)
 │  │                         core, accounts, ledger, planning, csv_files, demo_data
 │  ├─ engine/                pure calculations, no database (forecast, budgets, importer, ...)
 │  ├─ charts/                SVG charts drawn by code
-│  └─ database/              Python access to the database: tables, connection, migrations, seed
+│  └─ database/              tables, connection, migrations, seed, and the MySQL scripts:
+│                            setup_mysql.sql (create the database and app user, run once)
+│                            account_admin.sql (soft-deleted accounts: views, restore / purge;
+│                            the app installs it itself)
 ├─ scripts/                  generate_data.py (sample data files)
 └─ tests/
 
@@ -44,12 +47,8 @@ frontend/                    what the browser gets
 │                            auth, transactions, bills, imports, errors)
 └─ static/
    ├─ css/                   base (design tokens), layout, components (incl. charts), pages
+   ├─ fonts/                 Source Serif 4 and IBM Plex Sans (SIL Open Font License), served locally
    └─ js/                    chart-reader.js, forms.js
-
-database/                    MySQL scripts, opened in MySQL Workbench
-├─ setup_mysql.sql           create the database and the app user (run once)
-└─ account_admin.sql         soft-deleted accounts: views and restore / purge procedures
-                             (the app creates its own tables and installs this file itself)
 ```
 
 How a request flows: `routes/` checks the request and calls `services/` (which check permissions and talk to the
@@ -76,7 +75,7 @@ py -3 -m pip install -r requirements.txt
 **Database.** Without any configuration the app uses a local SQLite file, and every page shows which storage is in
 use. To use MySQL:
 
-1. In MySQL Workbench, open `database/setup_mysql.sql`, replace `CHANGE_ME` with a password and run it.
+1. In MySQL Workbench, open `backend/app/database/setup_mysql.sql`, replace `CHANGE_ME` with a password and run it.
 2. Copy `backend/.env.example` to `backend/.env` and put the same password in `DATABASE_URL`.
 
 `backend/.env` holds your private settings (database passwords and the key that signs log-in sessions). It is
@@ -99,6 +98,12 @@ py -3 run.py
 py -3 run.py --reset-demo
 py -3 run.py --reset
 ```
+
+**Updating an existing database.** On every start the app gives each budget any built-in category rules it is
+missing (for example Zong, Netflix, Foodpanda, Daraz, inDrive). It only adds rules: your own rules and
+transactions you already have are left exactly as they are. A database created before the demo used real
+merchant names still shows the old made-up names (QuickBite, StreamFlix and so on) in the demo budgets; run
+`py -3 run.py --reset-demo` once to rebuild the demo budgets with the new names. Real accounts are not touched.
 
 The first page is **Log in**. New people click **Create an account**. To look around without an account, click
 **Try the demo** and choose a profile:
@@ -132,7 +137,7 @@ Settings → **Delete account** (password + the word `DELETE`) is a **soft delet
 
 The person is logged out and can't log in again; all their transactions, bills, budgets and goals stay. Restoring
 and permanently deleting are done **in the database**. The app installs these tools automatically on MySQL
-(defined in [`database/account_admin.sql`](database/account_admin.sql)); use them in MySQL Workbench:
+(defined in [`backend/app/database/account_admin.sql`](backend/app/database/account_admin.sql)); use them in MySQL Workbench:
 
 ```sql
 SELECT * FROM deleted_accounts;                   -- the table of soft-deleted accounts (their ids)

@@ -46,10 +46,9 @@
 {%- endmacro %}
 
 {#- A headline number (an Explained value) as a stat card -#}
-{% macro figure(e, size='md', label=None, note=None, icon=None, primary=False) -%}
+{% macro figure(e, size='md', label=None, note=None, primary=False) -%}
 <div class="stat stat-{{ size }}{% if primary %} stat-primary{% endif %}">
   <div class="stat-head">
-    {% if icon %}<span class="stat-icon">{{ ic.icon(icon) }}</span>{% endif %}
     <p class="stat-label">{{ label or e.label }}</p>
   </div>
   <p class="stat-value num">{{ e.display }}</p>

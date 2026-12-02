@@ -4,6 +4,7 @@ from __future__ import annotations
 from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 
 from .. import services as S
+from ..engine.money import format_rupees_input
 from ..context import STORAGE_SWITCH, get_db, today
 from .helpers import safe_next
 
@@ -23,7 +24,7 @@ def _render(errors: dict | None = None, values: dict | None = None, status: int 
         grant = S.current_grant(conn, g.actor.workspace_id) if g.actor.can("manage_sharing") else None
         budget = S.budget_details(conn, g.actor)
     if values is None:
-        values = {"name": budget["name"], "opening_balance": f"{budget['opening_balance'] / 100:g}",
+        values = {"name": budget["name"], "opening_balance": format_rupees_input(budget["opening_balance"]),
                   "opening_date": budget["opening_date"].isoformat()}
     return render_template("pages/settings.html", grant=grant, budget=budget,
                            errors=errors or {}, values=values, delete_errors=delete_errors or {}), status

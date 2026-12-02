@@ -207,6 +207,8 @@ def build_forecast(
         running += daily.get(d, 0)
         history.append((d, running))
         d += timedelta(days=1)
+    if not history:  # as_of is before the opening date: still give the chart its starting point
+        history.append((as_of, now))
 
     # -- scheduled events (forecast) --
     occ = match_occurrences(
@@ -222,7 +224,9 @@ def build_forecast(
                 o.bill.amount, "recurring", o.bill.id,
             ))
         elif o.status == "upcoming" and o.due > as_of:
-            events.append(Event(o.due, o.bill.name, o.bill.amount, "recurring", o.bill.id))
+            # what-if recurring items have negative ids (see scenarios.apply)
+            source = "what-if" if o.bill.id is not None and o.bill.id < 0 else "recurring"
+            events.append(Event(o.due, o.bill.name, o.bill.amount, source, o.bill.id))
         elif o.status == "overdue":
             events.append(
                 Event(tomorrow, f"{o.bill.name} (due {human(o.due)}, not seen yet)", o.bill.amount, "overdue", o.bill.id)
@@ -248,10 +252,13 @@ def build_forecast(
         points.append(Point(day, to_rupee(base), to_rupee(best), to_rupee(worst), by_day.get(day, [])))
 
     # -- explanations --
-    sched_in = sum(e.amount for e in events if e.amount > 0)
-    sched_out = sum(e.amount for e in events if e.amount < 0)
-    var_base = to_rupee(rate["base"] * horizon_days)
+    # What-if changes are listed on their own line, so each event is counted exactly once
+    # and the inputs add up to the closing balance.
     what_if = [e for e in events if e.source == "what-if"]
+    scheduled = [e for e in events if e.source != "what-if"]
+    sched_in = sum(e.amount for e in scheduled if e.amount > 0)
+    sched_out = sum(e.amount for e in scheduled if e.amount < 0)
+    var_base = to_rupee(rate["base"] * horizon_days)
     period = ", ".join(assumptions.period_labels) or "recent days"
 
     assumption_text = [
@@ -284,8 +291,8 @@ def build_forecast(
     )
     inputs = [
         money_input("Balance today", now, "actual"),
-        Input(f"Scheduled income ({sum(1 for e in events if e.amount > 0)} items)", format_pkr(sched_in, signed=True), "forecast"),
-        Input(f"Scheduled bills ({sum(1 for e in events if e.amount < 0)} items)", format_pkr(sched_out), "forecast"),
+        Input(f"Scheduled income ({sum(1 for e in scheduled if e.amount > 0)} items)", format_pkr(sched_in, signed=True), "forecast"),
+        Input(f"Scheduled bills ({sum(1 for e in scheduled if e.amount < 0)} items)", format_pkr(sched_out), "forecast"),
         Input(
             f"Variable spending: {format_pkr(assumptions.total('base'))}/month × {horizon_days} days",
             format_pkr(-var_base),
@@ -293,7 +300,8 @@ def build_forecast(
         ),
     ]
     if what_if:
-        inputs.append(Input("What-if one-off changes", format_pkr(sum(e.amount for e in what_if), signed=True), "forecast"))
+        inputs.append(Input(f"What-if changes ({len(what_if)} items)",
+                            format_pkr(sum(e.amount for e in what_if), signed=True), "forecast"))
     last = points[-1] if points else Point(as_of, now, now, now)
     closing = Explained(
         "closing", f"Forecast balance on {human(end)}", last.base, "pkr", "forecast",
@@ -320,12 +328,12 @@ def build_forecast(
     scheduled_in = Explained(
         "scheduled_in", "Scheduled income", sched_in, "pkr", "forecast",
         "Sum of recurring income due before the end of the forecast",
-        tuple(Input(f"{e.label} · {human(e.day)}", format_pkr(e.amount, signed=True), "forecast") for e in events if e.amount > 0),
+        tuple(Input(f"{e.label} · {human(e.day)}", format_pkr(e.amount, signed=True), "forecast") for e in scheduled if e.amount > 0),
     )
     scheduled_out = Explained(
         "scheduled_out", "Scheduled bills", -sched_out, "pkr", "forecast",
         "Sum of recurring bills due before the end of the forecast",
-        tuple(Input(f"{e.label} · {human(e.day)}", format_pkr(e.amount), "forecast") for e in events if e.amount < 0),
+        tuple(Input(f"{e.label} · {human(e.day)}", format_pkr(e.amount), "forecast") for e in scheduled if e.amount < 0),
     )
     variable = Explained(
         "variable", "Typical monthly variable spending", assumptions.total("base"), "pkr",

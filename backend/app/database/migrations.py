@@ -6,18 +6,21 @@
    A new column must be optional (NULL) or have a server default; anything else needs a
    new ``SCHEMA_VERSION`` and is reported instead of guessed.
 3. ``install_admin_sql`` (MySQL only) creates the views and stored procedures in
-   ``database/account_admin.sql`` that administrators use in MySQL Workbench.
+   ``account_admin.sql`` (next to this file) that administrators use in MySQL Workbench.
 """
 from __future__ import annotations
 
-from sqlalchemy import inspect, select, text
+from datetime import datetime
 
-from ..config import DATABASE_DIR
+from sqlalchemy import insert, inspect, select, text
+
+from ..config import SQL_DIR
 from .connection import Database
-from .tables import SCHEMA_VERSION, meta, metadata
+from ..engine.categories import SYSTEM_RULES
+from .tables import SCHEMA_VERSION, meta, metadata, rules, workspaces
 from .upgrade_v1 import needs_upgrade, upgrade_v1_to_v2
 
-ADMIN_SQL = DATABASE_DIR / "account_admin.sql"
+ADMIN_SQL = SQL_DIR / "account_admin.sql"
 
 
 class OutdatedSchema(RuntimeError):
@@ -101,11 +104,32 @@ def install_admin_sql(db: Database) -> int:
     return len(statements)
 
 
+def sync_system_rules(db: Database) -> int:
+    """Give every budget the built-in rules added since it was created (new merchants such as
+    Zong or Foodpanda).  Only *missing* system rules are added: nothing is changed or removed,
+    user rules always win anyway, and already-categorised transactions are left as they are.
+    Returns how many rules were added."""
+    with db.engine.begin() as conn:
+        have = {(r.workspace_id, r.pattern) for r in conn.execute(
+            select(rules.c.workspace_id, rules.c.pattern).where(rules.c.source == "system"))}
+        ts = datetime.now().replace(microsecond=0)
+        missing = [{"workspace_id": ws, "pattern": p, "category_id": c, "priority": 0, "source": "system",
+                    "created_at": ts}
+                   for ws in conn.execute(select(workspaces.c.id)).scalars()
+                   for p, c in SYSTEM_RULES if (ws, p) not in have]
+        if missing:
+            conn.execute(insert(rules), missing)
+    return len(missing)
+
+
 def migrate(db: Database) -> list[str]:
     """Everything an existing database needs at start-up.  Returns what changed."""
     changes = upgrade_v1_to_v2(db) if needs_upgrade(db) else []
     check_version(db)
     changes += [f"added {c}" for c in upgrade_schema(db)]
+    added = sync_system_rules(db)
+    if added:
+        changes.append(f"added {added} new built-in categorisation rule(s) to existing budgets")
     try:
         install_admin_sql(db)
     except Exception as exc:  # the app works without the admin tools; say why they're missing

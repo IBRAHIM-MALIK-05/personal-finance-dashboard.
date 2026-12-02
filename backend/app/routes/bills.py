@@ -17,12 +17,14 @@ bp = Blueprint("bills", __name__)
 @bp.get("/bills")
 def index():
     q = request.args.get("q", "").strip().lower()
+    q_key = normalise_payee(q)  # "Al-Noor" -> "al noor", as payees are normalised
     with get_db().read() as conn:
         v = build_view(conn, g.actor, today(), 30)
     rows = [{"bill": b, "next": next_due(b, v.snap.txns, today()) if b.active else None,
              "monthly": monthly_equivalent(b.amount, b.cadence)}
             for b in v.snap.bills
-            if not q or q in b.name.lower() or q in normalise_payee(b.payee)]
+            if not q or q in b.name.lower() or q in b.payee.lower()
+            or (q_key and q_key in normalise_payee(b.payee))]
     return render_template("pages/bills/list.html", v=v, q=request.args.get("q", ""),
                            income=[r for r in rows if r["bill"].amount > 0],
                            outgoing=[r for r in rows if r["bill"].amount < 0])

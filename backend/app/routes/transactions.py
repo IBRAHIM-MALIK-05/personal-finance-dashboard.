@@ -23,10 +23,13 @@ def index():
                                    page=args.get("page", 1, type=int))
         rules = S.load_rules(conn, g.actor.workspace_id)
         total_all = S.list_transactions(conn, g.actor, per_page=1).total
+        data_months = S.transaction_months(conn, g.actor)
     for r in page.rows:
         r["reason"] = CATEGORY_REASON.get(r["category_source"]) or categorise(r["payee"], r["description"], rules)[2]
+    # the last 7 months plus every older month that has transactions, newest first
+    months = sorted(set(recent_months(today(), 7)) | data_months, reverse=True)
     return render_template("pages/transactions/list.html", page=page, args=args,
-                           months=recent_months(today(), 7), total_all=total_all)
+                           months=months, total_all=total_all)
 
 
 @bp.route("/transactions/new", methods=["GET", "POST"])
@@ -40,7 +43,8 @@ def new():
             return redirect(url_for("transactions.index"))
         except S.ValidationFailed as e:
             errors, values = e.errors, request.form.to_dict()
-    return render_template("pages/transactions/form.html", errors=errors, values=values, mode="new"), \
+    return render_template("pages/transactions/form.html", errors=errors, values=values, mode="new",
+                           next_url=url_for("transactions.index")), \
         (400 if errors else 200)
 
 
@@ -58,15 +62,18 @@ def edit(txn_id: int):
     with get_db().read() as conn:
         row = S.get_txn_row(conn, g.actor, txn_id)
     errors, values = {}, _form_values(row)
+    # Back to the exact list view (page, filters) the edit was opened from.
+    next_url = safe_next(request.form.get("next") or request.args.get("next"), url_for("transactions.index"))
     if request.method == "POST":
         try:
             S.update_transaction(get_db(), g.actor, txn_id, request.form.to_dict(),
                                  request.form.get("version", type=int), today())
             flash("Transaction updated.", "success")
-            return redirect(safe_next(request.form.get("next"), url_for("transactions.index")))
+            return redirect(next_url)
         except S.ValidationFailed as e:
             errors, values = e.errors, {**request.form.to_dict(), "version": row["version"]}
-    return render_template("pages/transactions/form.html", errors=errors, values=values, mode="edit", row=row), \
+    return render_template("pages/transactions/form.html", errors=errors, values=values, mode="edit", row=row,
+                           next_url=next_url), \
         (400 if errors else 200)
 
 
@@ -83,6 +90,8 @@ def change_category(txn_id: int):
     ask whether to change them too (and remember a rule) before saving."""
     S.require(g.actor, "edit")
     category = request.form.get("category_id", "")
+    if category not in CATEGORIES:  # before showing the "change similar ones too?" question
+        raise S.ValidationFailed({"category_id": "Choose a category from the list."})
     version = request.form.get("version", type=int)
     apply = request.form.get("apply")
     next_url = safe_next(request.form.get("next"), url_for("transactions.index"))

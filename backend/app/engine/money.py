@@ -101,6 +101,14 @@ def format_pkr(paisa: int, *, signed: bool = False, compact: bool = False) -> st
     return f"{sign}Rs {body}"
 
 
+def format_rupees_input(paisa: int) -> str:
+    """Rupees for a form field that will be parsed again: ``1500000``, ``123456.78``, ``-5``, ``0``.
+    No grouping, no scientific notation, no rounding (whole-number arithmetic, so it is exact)."""
+    sign = "-" if paisa < 0 else ""
+    whole, frac = divmod(abs(paisa), PAISA_PER_RUPEE)
+    return f"{sign}{whole}" + (f".{frac:02d}".rstrip("0") if frac else "")
+
+
 def format_rupees_plain(paisa: int) -> str:
     """Plain machine-friendly rupees for CSV export: ``-1250.50``."""
     sign = "-" if paisa < 0 else ""

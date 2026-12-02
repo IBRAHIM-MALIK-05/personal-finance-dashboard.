@@ -41,7 +41,7 @@ def _starting_balance(form: dict, today: date, errors: dict) -> tuple[int, date 
     """Balance in the account on a given day.  Transactions before that day are
     treated as already included in it, so nothing is counted twice."""
     try:
-        balance = parse_amount(form.get("opening_balance") or "0")
+        balance = parse_amount((form.get("opening_balance") or "").strip() or "0")  # blank = 0
     except AmountError as e:
         errors["opening_balance"] = str(e)
         balance = 0
@@ -138,7 +138,7 @@ def delete_account(db: Database, actor: Actor, password: str, confirmation: str)
     records the account in the ``deleted_accounts`` table.
     The account can no longer log in, but every record stays in the database, and the email is
     moved to ``deleted_email`` so the address can sign up again.  Restoring or permanently
-    deleting is done in the database: see database/account_admin.sql."""
+    deleting is done in the database: see backend/app/database/account_admin.sql."""
     if actor.is_demo:
         raise Forbidden("Demo profiles can’t be deleted. Create your own account to try this.")
     errors: dict[str, str] = {}
@@ -156,8 +156,10 @@ def delete_account(db: Database, actor: Actor, password: str, confirmation: str)
         # Read the email first: MySQL applies SET assignments left to right, so copying a column
         # and clearing it in one UPDATE would lose the value there (SQLite would not show the bug).
         email = conn.execute(select(T.profiles.c.email).where(T.profiles.c.id == actor.profile_id)).scalar()
-        conn.execute(update(T.profiles).where(T.profiles.c.id == actor.profile_id, ~T.profiles.c.is_deleted)
-                     .values(is_deleted=True, deleted_at=ts, deleted_email=email, email=None))
+        done = conn.execute(update(T.profiles).where(T.profiles.c.id == actor.profile_id, ~T.profiles.c.is_deleted)
+                            .values(is_deleted=True, deleted_at=ts, deleted_email=email, email=None))
+        if done.rowcount == 0:  # already deleted (e.g. a second tab): don't record it twice
+            raise ValidationFailed({"confirm": "This account has already been deleted."})
         owned = select(T.memberships.c.workspace_id).where(T.memberships.c.profile_id == actor.profile_id)
         conn.execute(update(T.workspaces).where(T.workspaces.c.id.in_(owned), ~T.workspaces.c.is_demo)
                      .values(is_deleted=True, deleted_at=ts))
@@ -189,7 +191,7 @@ def set_prefs(db: Database, profile_id: int, role: str, **changes) -> dict:
         prefs = get_prefs(conn, profile_id, role)
         for k, v in changes.items():
             if k == "horizon":
-                v = int(v) if str(v).isdigit() else 30
+                v = int(v) if str(v).isdigit() else None  # anything else is ignored
             if k in allowed and v in allowed[k]:
                 prefs[k] = v
         exists = conn.execute(select(T.preferences.c.profile_id).where(T.preferences.c.profile_id == profile_id)).first()
@@ -221,7 +223,8 @@ def coach_clients(conn: Connection, coach_id: int) -> list[dict]:
         g = conn.execute(
             select(T.sharing_grants)
             .where(T.sharing_grants.c.workspace_id == ws.id, T.sharing_grants.c.coach_id == coach_id)
-            .order_by(T.sharing_grants.c.granted_at.desc())
+            # granted_at has whole seconds: two changes in one second tie, so the id decides
+            .order_by(T.sharing_grants.c.granted_at.desc(), T.sharing_grants.c.id.desc())
         ).first()
         rows.append({"workspace": dict(ws._mapping), "grant": dict(g._mapping) if g else None})
     return rows

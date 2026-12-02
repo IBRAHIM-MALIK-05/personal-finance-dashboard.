@@ -3,7 +3,7 @@
 {% import "components/icons.html" as ic %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-{{ m.page_header('Settings', 'Your account, your budget and how the app looks.') }}
+{{ m.page_header('Settings', 'Your account, budget and display.') }}
 
 {% if not actor.is_demo %}
 <section class="card settings-section" id="account" aria-labelledby="acc-h">
@@ -69,17 +69,6 @@
 {% endif %}
 
 {% if actor.can('edit') %}
-<section class="card settings-section" id="storage" aria-labelledby="st-h">
-  <h2 id="st-h">{{ ic.icon('database', 18) }}Storage</h2>
-  <p>Data is stored in: <strong>{{ db_description }}</strong>.</p>
-  <form method="post" action="{{ url_for('settings.storage') }}">
-    {{ csrf_field() }}
-    <p class="small muted">To test error recovery you can simulate a storage failure: every save in <strong>this browser</strong> will fail safely until you switch it off.</p>
-    {% if storage_off %}<input type="hidden" name="simulate" value="0"><button class="primary" type="submit">Turn the storage-failure simulation off</button>
-    {% else %}<input type="hidden" name="simulate" value="1"><button class="secondary" type="submit">Simulate a storage failure</button>{% endif %}
-  </form>
-</section>
-
 <section class="card settings-section danger-zone" id="data" aria-labelledby="dt-h">
   <h2 id="dt-h">{{ ic.icon('alert', 18) }}{{ 'Demo data' if actor.is_demo else 'Delete data' }}</h2>
   <div class="m-0 cols-2">
@@ -120,5 +109,20 @@
     <button class="danger" type="submit">{{ ic.icon('trash', 18) }}Delete my account</button>
   </form>
 </section>
+{% endif %}
+
+{% if actor.can('edit') %}
+{#- Testing tools, kept out of the way: open by default only while the simulation is on. -#}
+<details class="card settings-section testing" id="storage" {% if storage_off %}open{% endif %}>
+  <summary><h2>{{ ic.icon('database', 18) }}Testing &amp; error recovery</h2>
+    <span class="muted small">Storage: {{ db_description }}</span></summary>
+  <form method="post" action="{{ url_for('settings.storage') }}">
+    {{ csrf_field() }}
+    <p class="small muted">Simulate a storage failure to see how the app recovers: every save in <strong>this browser</strong>
+      fails safely, and nothing is changed, until you switch it off.</p>
+    {% if storage_off %}<input type="hidden" name="simulate" value="0"><button class="primary" type="submit">Turn the storage-failure simulation off</button>
+    {% else %}<input type="hidden" name="simulate" value="1"><button class="secondary" type="submit">Simulate a storage failure</button>{% endif %}
+  </form>
+</details>
 {% endif %}
 {% endblock %}

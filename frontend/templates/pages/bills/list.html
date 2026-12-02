@@ -55,17 +55,19 @@
         {% if not b.active %}{{ m.status('neutral', 'Paused') }}
         {% elif r.next %}
           {% if r.next.status == 'overdue' %}{{ m.status('over', 'Was due ' ~ (r.next.due|human) ~ ', not seen') }}
-          {% elif r.next.status == 'suggested' %}{{ r.next.due|human }} <span class="cell-sub">May be paid; confirm above</span>
+          {% elif r.next.status == 'suggested' %}<span class="cell-group">{{ r.next.due|human }} <span class="cell-sub">May be paid; confirm above</span></span>
           {% else %}{{ r.next.due|human }}{% endif %}
         {% else %}—{% endif %}
       </td>
       {% if actor.can('edit') %}
       <td class="nowrap" data-label="Actions">
+        <div class="cell-actions">
         <a class="button ghost" href="{{ url_for('bills.edit', bill_id=b.id) }}">{{ ic.icon('edit', 16) }}Edit<span class="sr-only"> {{ b.name }}</span></a>
         <form class="inline-form" method="post" action="{{ url_for('bills.toggle', bill_id=b.id) }}">
           {{ csrf_field() }}<input type="hidden" name="version" value="{{ b.version }}"><input type="hidden" name="active" value="{{ '0' if b.active else '1' }}">
           <button class="link" type="submit">{{ 'Pause' if b.active else 'Resume' }}<span class="sr-only"> {{ b.name }}</span></button>
         </form>
+        </div>
       </td>
       {% endif %}
     </tr>

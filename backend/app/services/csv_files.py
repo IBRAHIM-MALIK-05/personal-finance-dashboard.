@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from sqlalchemy import and_, delete, func, insert, select, update
+from sqlalchemy import and_, delete, insert, select, update
 from sqlalchemy.engine import Connection
 
 from ..database import Database, tables as T
@@ -157,6 +157,8 @@ def undo_preview(conn: Connection, actor: Actor, batch_id: int, lock: bool = Fal
     batch = get_batch(conn, actor, batch_id)
     if batch["status"] == "undone":
         raise ValidationFailed({"batch": "This import has already been undone."})
+    if batch["status"] == "partial":  # a second undo would split the removed rows over two undos
+        raise ValidationFailed({"batch": "This import was partly undone. Restore it first, then undo it again."})
     j = conn.execute(select(T.import_journal).where(T.import_journal.c.batch_id == batch_id,
                                                     T.import_journal.c.op == "insert")).all()
     ids = [x.record_id for x in j]
@@ -206,11 +208,19 @@ def redo_import(db: Database, actor: Actor, batch_id: int) -> int:
         batch = get_batch(conn, actor, batch_id)
         if batch["status"] not in ("undone", "partial"):
             raise ValidationFailed({"batch": "Only an undone import can be restored."})
-        last_undo = conn.execute(select(func.max(T.import_journal.c.at)).where(
-            T.import_journal.c.batch_id == batch_id, T.import_journal.c.op == "delete")).scalar()
-        entries = conn.execute(select(T.import_journal).where(
-            T.import_journal.c.batch_id == batch_id, T.import_journal.c.op == "delete",
-            T.import_journal.c.at == last_undo).order_by(T.import_journal.c.record_id)).all()
+        # Every row an undo removed and nothing has put back yet - not only the latest undo's,
+        # so rows from an earlier partial undo are never stranded.  Journal ids (not timestamps,
+        # which can tie within a second) decide what came after what.
+        journal = conn.execute(select(T.import_journal).where(
+            T.import_journal.c.batch_id == batch_id, T.import_journal.c.op.in_(("delete", "restore")))
+            .order_by(T.import_journal.c.id)).all()
+        pending: dict[int, object] = {}
+        for e in journal:
+            if e.op == "delete":
+                pending[e.record_id] = e  # the latest snapshot of the row
+            else:
+                pending.pop(e.record_id, None)
+        entries = sorted(pending.values(), key=lambda e: e.record_id)
 
         def exists(table, record_id) -> bool:
             return record_id is not None and conn.execute(

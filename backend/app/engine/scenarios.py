@@ -83,11 +83,7 @@ def run(
         opening_balance=opening_balance, opening_date=opening_date, txns=txns, bills=b2,
         as_of=as_of, horizon_days=horizon_days, assumptions=a2, extra_events=extra,
     )
-    # What-if recurring items must be labelled as what-if in the event list.
-    for e in fc.events:
-        if e.bill_id is not None and e.bill_id < 0:
-            e.source = "what-if"
-    return fc
+    return fc  # what-if recurring items (negative ids) are labelled what-if by build_forecast
 
 
 def compare(base: Forecast, alt: Forecast, adjustments: list[Adjustment], bills: list[RecurringBill]) -> Explained:

@@ -24,6 +24,15 @@ W, H = 760, 320
 M = {"l": 74, "r": 110, "t": 18, "b": 40}
 
 
+def _x_span(fc: Forecast) -> tuple[date, date]:
+    """First and last day on the x axis.  The SVG and the keyboard reader's JSON must use the
+    same span, or the reader's cursor drifts away from the drawn line."""
+    hist, pts = fc.history, fc.points
+    first = min(hist[0][0], fc.as_of) if hist else fc.as_of
+    last = pts[-1].day if pts else (hist[-1][0] if hist else fc.as_of)
+    return first, last
+
+
 def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str = "cf",
                  compact: bool = False, title: str = "Balance: actual and forecast") -> str:
     h = 220 if compact else H
@@ -34,7 +43,7 @@ def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str
     days = [d for d, _ in hist] + [p.day for p in pts]
     if not days:
         return ""
-    first, last = days[0], days[-1]
+    first, last = _x_span(fc)
     x = LinearScale(0, max((last - first).days, 1), 0, iw)
 
     def X(d: date) -> float:
@@ -132,7 +141,7 @@ def chart_points_json(fc: Forecast, compare: Forecast | None = None, *, compact:
     h = 220 if compact else H
     iw, ih = W - M["l"] - M["r"], h - M["t"] - M["b"]
     hist, pts = fc.history, fc.points
-    first, last = (hist[0][0] if hist else fc.as_of), pts[-1].day
+    first, last = _x_span(fc)
     x = LinearScale(0, max((last - first).days, 1), 0, iw)
     values = [b for _, b in hist] + [p.best for p in pts] + [p.worst for p in pts] + [0]
     if compare:
@@ -143,7 +152,8 @@ def chart_points_json(fc: Forecast, compare: Forecast | None = None, *, compact:
     data = []
     for d, b in hist:
         data.append({"x": round(x((d - first).days), 1), "y": round(y(b), 1),
-                     "t": f"{human(d)}. Actual balance {format_pkr(b)}."})
+                     "t": f"{human(d)}. Actual balance {format_pkr(b)}.",
+                     "d": human(d), "k": "Actual", "v": format_pkr(b)})
     for p in pts:
         t = (f"{human(p.day)}. Forecast {format_pkr(p.base)}, likely between "
              f"{format_pkr(p.worst)} and {format_pkr(p.best)}.")
@@ -151,5 +161,9 @@ def chart_points_json(fc: Forecast, compare: Forecast | None = None, *, compact:
             t += f" What-if {format_pkr(cmp[p.day].base)}."
         if p.events:
             t += " " + "; ".join(f"{e.label} {format_pkr(e.amount, signed=True)}" for e in p.events) + "."
-        data.append({"x": round(x((p.day - first).days), 1), "y": round(y(p.base), 1), "t": t})
+        data.append({"x": round(x((p.day - first).days), 1), "y": round(y(p.base), 1), "t": t,
+                     "d": human(p.day), "k": "Forecast", "v": format_pkr(p.base),
+                     "r": f"{format_pkr(p.worst)} to {format_pkr(p.best)}",
+                     "w": format_pkr(cmp[p.day].base) if p.day in cmp else None,
+                     "e": [f"{e.label} {format_pkr(e.amount, signed=True)}" for e in p.events]})
     return json.dumps({"ml": M["l"], "mt": M["t"], "points": data})

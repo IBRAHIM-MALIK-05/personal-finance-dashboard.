@@ -3,13 +3,14 @@
 {% import "components/icons.html" as ic %}
 {% block title %}{{ 'Add' if mode == 'new' else 'Edit' }} transaction{% endblock %}
 {% block content %}
-<p><a class="card-link" href="{{ url_for('transactions.index') }}">{{ ic.icon('arrow-left', 16) }}Back to transactions</a></p>
+<p><a class="card-link" href="{{ next_url }}">{{ ic.icon('arrow-left', 16) }}Back to transactions</a></p>
 {{ m.page_header('Add a transaction' if mode == 'new' else 'Edit transaction') }}
 {{ m.error_summary(errors) }}
 
 <form class="narrow card" method="post" novalidate>
   {{ csrf_field() }}
-  {% if mode == 'edit' %}<input type="hidden" name="version" value="{{ values.version }}">{% endif %}
+  {% if mode == 'edit' %}<input type="hidden" name="version" value="{{ values.version }}">
+  <input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <fieldset>
     <legend>Money in or out?</legend>
     <label class="choice"><input type="radio" name="direction" value="out" {% if values.get('direction', 'out') == 'out' %}checked{% endif %}> Money out (spending, a bill)</label>
@@ -19,13 +20,13 @@
     {{ m.field('amount', 'Amount (Rs)', values, errors, hint='Numbers only, for example 1,250 or 1250.50. No minus sign.', required=True, attrs='inputmode="decimal" autocomplete="off"') }}
     {{ m.field('posted_on', 'Date', values, errors, type='date', required=True) }}
   </div>
-  {{ m.field('payee', 'Paid to / received from', values, errors, hint='For example: Mega Mart, Landlord, Family Transfer', required=True, attrs='maxlength="120"') }}
+  {{ m.field('payee', 'Paid to / received from', values, errors, hint='For example: Imtiaz Super Market, Landlord, Family Transfer', required=True, attrs='maxlength="120"') }}
   {{ m.field('description', 'Description (optional)', values, errors, attrs='maxlength="120"') }}
   {{ m.category_select('category_id', values.get('category_id'), include_auto=(mode == 'new'), errors=errors) }}
   {{ m.field('note', 'Private note (optional)', values, errors, attrs='maxlength="500"') }}
   <div class="actions">
     <button class="primary" type="submit">Save</button>
-    <a class="button ghost" href="{{ url_for('transactions.index') }}">Cancel</a>
+    <a class="button ghost" href="{{ next_url }}">Cancel</a>
   </div>
 </form>
 
@@ -37,6 +38,7 @@
 {% endif %}
 <form method="post" action="{{ url_for('transactions.delete', txn_id=row.id) }}" data-confirm="Delete this transaction? This is recorded in Activity.">
   {{ csrf_field() }}<input type="hidden" name="version" value="{{ row.version }}">
+  <input type="hidden" name="next" value="{{ next_url.split('#')[0] }}">
   <button class="danger" type="submit">{{ ic.icon('trash', 18) }}Delete this transaction</button>
 </form>
 {% endif %}

@@ -3,7 +3,7 @@
 {% import "components/icons.html" as ic %}
 {% block title %}Transactions{% endblock %}
 {% block content %}
-{% call m.page_header('Transactions', total_all ~ ' in this budget. Change a category straight from the list.') %}
+{% call m.page_header('Transactions', total_all ~ ' in this budget') %}
   {% if actor.can('edit') %}<a class="button" href="{{ url_for('transactions.new') }}">{{ ic.icon('plus', 18) }}Add transaction</a>{% endif %}
 {% endcall %}
 
@@ -54,21 +54,25 @@
         {% if r.import_batch_id %}<span class="cell-sub">Imported (#{{ r.import_batch_id }})</span>{% endif %}</td>
       <td data-label="Category">
         {% if actor.can('edit') %}
-        <form class="cat-form" method="post" action="{{ url_for('transactions.change_category', txn_id=r.id) }}">
+        {#- Works without JavaScript (choose, then Save).  With JavaScript, choosing with the
+            pointer saves at once; keyboard users still confirm with Save, so arrowing through
+            the list never submits by surprise. -#}
+        <form class="cat-form" method="post" action="{{ url_for('transactions.change_category', txn_id=r.id) }}" data-autosave>
           {{ csrf_field() }}<input type="hidden" name="version" value="{{ r.version }}">
           <input type="hidden" name="next" value="{{ request.full_path }}#t-{{ r.id }}">
+          {{ r.category_id|catdot }}
           <label class="sr-only" for="c-{{ r.id }}">Category for {{ r.payee }} on {{ r.posted_on|human }}</label>
           <select id="c-{{ r.id }}" name="category_id">
             {% for c in CATEGORIES.values() %}<option value="{{ c.id }}" {% if r.category_id == c.id %}selected{% endif %}>{{ c.id|cat }}</option>{% endfor %}
           </select>
-          <button class="secondary" type="submit">Save<span class="sr-only"> category for {{ r.payee }}</span></button>
+          <button class="cat-save" type="submit">Save<span class="sr-only"> category for {{ r.payee }}</span></button>
         </form>
-        {% else %}{{ r.category_id|cat }}{% endif %}
+        {% else %}<span class="cat-label">{{ r.category_id|catdot }}{{ r.category_id|cat }}</span>{% endif %}
         <span class="cell-sub">{{ r.reason }}</span>
       </td>
       <td data-label="Amount" class="num cell-title {% if r.amount > 0 %}amt-in{% endif %}">{{ r.amount|pkr(signed=True) }}<span class="sr-only">{{ ' money in' if r.amount > 0 else ' money out' }}</span></td>
       {% if actor.can('edit') %}
-      <td data-label="Actions"><a class="button ghost" href="{{ url_for('transactions.edit', txn_id=r.id) }}">{{ ic.icon('edit', 16) }}Edit<span class="sr-only"> {{ r.payee }} {{ r.posted_on|human }}</span></a></td>
+      <td data-label="Actions"><a class="button ghost" href="{{ url_for('transactions.edit', txn_id=r.id, next=request.full_path ~ '#t-' ~ r.id) }}">{{ ic.icon('edit', 16) }}Edit<span class="sr-only"> {{ r.payee }} {{ r.posted_on|human }}</span></a></td>
       {% endif %}
     </tr>
     {% endfor %}

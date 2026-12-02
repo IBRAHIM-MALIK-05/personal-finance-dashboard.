@@ -117,26 +117,26 @@ class _Gen:
         self.data.memberships.append({"profile_id": AYESHA, "workspace_id": ws, "permission": "edit"})
         self.bill(ws, "Monthly allowance", "Family Transfer", "allowance", rs(28000), "monthly", 1, 0)
         self.bill(ws, "Hostel rent", "Iqbal Hall Hostel", "housing", -rs(12000), "monthly", 3, 0)
-        self.bill(ws, "Mobile bundle", "Zing Mobile", "phone_internet", -rs(1200), "monthly", 10, 5)
-        # StreamFlix is paid monthly but deliberately NOT set up as recurring (test task).
+        self.bill(ws, "Mobile bundle", "Zong", "phone_internet", -rs(1200), "monthly", 10, 5)
+        # Netflix is paid monthly but deliberately NOT set up as recurring (test task).
         d = self.start.replace(day=15)
         while d <= self.as_of:
-            self.txn(ws, d, -rs(450), "StreamFlix", "StreamFlix subscription")
+            self.txn(ws, d, -rs(450), "Netflix", "Netflix subscription")
             d = add_months(d, 1)
         self.repeat(ws, 4, 120, 350, "Campus Cafeteria", "Campus Cafeteria lunch")
-        self.repeat(ws, 0.7, 500, 1100, "QuickBite Delivery", "QuickBite Delivery order")
+        self.repeat(ws, 0.7, 500, 1100, "Foodpanda", "Foodpanda order")
         self.repeat(ws, 0.45, 250, 600, "Book Bazaar Cafe", "Book Bazaar Cafe - coffee and snacks")
-        self.repeat(ws, 2, 180, 500, "RideNow", "RideNow trip")
+        self.repeat(ws, 2, 180, 500, "inDrive", "inDrive ride")
         self.repeat(ws, 0.45, 500, 500, "Metro Card", "Metro Card top-up")
         self.repeat(ws, 0.7, 600, 1500, "Al-Noor Grocers", "Al-Noor Grocers")
         self.repeat(ws, 0.3, 500, 2500, "Book Bazaar", "Book Bazaar - textbooks")
         self.repeat(ws, 1, 50, 300, "Campus Print Shop", "Print shop - assignments")
-        self.repeat(ws, 0.15, 1500, 5000, "Bazaar Online", "Bazaar Online order")
-        self.repeat(ws, 0.25, 300, 1200, "Pharma Plus", "Pharma Plus pharmacy")
+        self.repeat(ws, 0.15, 1500, 5000, "Daraz", "Daraz order")
+        self.repeat(ws, 0.25, 300, 1200, "Servaid Pharmacy", "Servaid Pharmacy")
         self.repeat(ws, 0.6, 2000, 4500, "Home Tutoring", "Tutoring - O-level maths", income=True)
         self.txn(ws, self.as_of - timedelta(days=9), -rs(1350), "Ali Hardware", "Ali Hardware store")
         self.txn(ws, self.as_of - timedelta(days=4), -rs(780), "POS 4471 Lahore", "POS 4471 LAHORE")
-        self._refund(ws, "Bazaar Online")
+        self._refund(ws, "Daraz")
 
         for cat, lim in [("dining", 7000), ("groceries", 4000), ("transport", 4500),
                          ("shopping", 3000), ("education", 2500), ("health", 1500)]:
@@ -154,29 +154,30 @@ class _Gen:
                                  "granted_by": BILAL})
         self.bill(ws, "Salary", "Indus Textiles Payroll", "salary", rs(195000), "monthly", 1, 0)
         self.bill(ws, "House rent", "Landlord Rashid", "housing", -rs(55000), "monthly", 5, 0)
-        self.bill(ws, "Electricity", "Metro Power Co.", "utilities", -rs(12000), "monthly", 20, 50, (8000, 18000))
-        self.bill(ws, "Gas", "GasLine Utility", "utilities", -rs(3000), "monthly", 18, 60, (1500, 4500))
-        self.bill(ws, "Internet", "NetZone Broadband", "phone_internet", -rs(3500), "monthly", 12, 0)
-        self.bill(ws, "Mobile packages", "Zing Mobile", "phone_internet", -rs(2400), "monthly", 10, 5)
+        self.bill(ws, "Electricity", "IESCO Electricity", "utilities", -rs(12000), "monthly", 20, 50, (8000, 18000))
+        self.bill(ws, "Gas", "SNGPL Gas", "utilities", -rs(3000), "monthly", 18, 60, (1500, 4500))
+        self.bill(ws, "Internet", "Nayatel", "phone_internet", -rs(3500), "monthly", 12, 0)
+        self.bill(ws, "Mobile packages", "Zong", "phone_internet", -rs(2400), "monthly", 10, 5)
         self.bill(ws, "School fees", "Bright Future School", "education", -rs(28000), "quarterly", 8, 0)
-        self.bill(ws, "Gym", "FitZone Gym", "subscriptions", -rs(4000), "monthly", 7, 0)
-        self.bill(ws, "StreamFlix", "StreamFlix", "subscriptions", -rs(650), "monthly", 15, 0)
+        self.bill(ws, "Gym", "Gym Membership", "subscriptions", -rs(4000), "monthly", 7, 0)
+        self.bill(ws, "Netflix", "Netflix", "subscriptions", -rs(650), "monthly", 15, 0)
+        self.bill(ws, "YouTube Premium", "YouTube Premium", "subscriptions", -rs(899), "monthly", 22, 0)
         self.bill(ws, "Savings transfer", "Savings Account", "savings_transfer", -rs(15000), "monthly", 2, 0,
                   kind="transfer")
-        self.bill(ws, "Monthly donation", "Hope Foundation", "giving", -rs(2000), "monthly", 25, 0)
-        self.repeat(ws, 1, 5000, 10000, "Mega Mart", "Mega Mart weekly shop")
+        self.bill(ws, "Monthly donation", "Edhi Foundation", "giving", -rs(2000), "monthly", 25, 0)
+        self.repeat(ws, 1, 5000, 10000, "Imtiaz Super Market", "Imtiaz Super Market weekly shop")
         self.repeat(ws, 2, 600, 2000, "Al-Noor Grocers", "Al-Noor Grocers")
         self.repeat(ws, 1, 800, 2000, "Sabzi Mandi", "Sabzi Mandi vegetables")
-        self.repeat(ws, 1, 3500, 6500, "PetroOne", "PetroOne fuel")
-        self.repeat(ws, 0.6, 300, 900, "RideNow", "RideNow trip")
+        self.repeat(ws, 1, 3500, 6500, "PSO Fuel", "PSO Fuel")
+        self.repeat(ws, 0.6, 300, 900, "inDrive", "inDrive ride")
         self.repeat(ws, 0.45, 3000, 6500, "Karahi House", "Karahi House dinner")
-        self.repeat(ws, 1, 1000, 2200, "QuickBite Delivery", "QuickBite Delivery order")
-        self.repeat(ws, 0.45, 400, 2500, "Pharma Plus", "Pharma Plus pharmacy")
-        self.repeat(ws, 0.12, 2500, 2500, "City Clinic", "City Clinic consultation")
-        self.repeat(ws, 0.45, 1500, 6000, "Bazaar Online", "Bazaar Online order")
-        self.repeat(ws, 0.23, 2500, 8000, "Style Hub", "Style Hub clothing")
+        self.repeat(ws, 1, 1000, 2200, "Foodpanda", "Foodpanda order")
+        self.repeat(ws, 0.45, 400, 2500, "Servaid Pharmacy", "Servaid Pharmacy")
+        self.repeat(ws, 0.12, 2500, 2500, "Shifa Clinic", "Shifa Clinic consultation")
+        self.repeat(ws, 0.45, 1500, 6000, "Daraz", "Daraz order")
+        self.repeat(ws, 0.23, 2500, 8000, "Khaadi", "Khaadi clothing")
         self.repeat(ws, 0.25, 15000, 35000, "Freelance Design Client", "Freelance design payment", income=True)
-        self._refund(ws, "Style Hub")
+        self._refund(ws, "Khaadi")
 
         for cat, lim in [("groceries", 50000), ("dining", 15000), ("transport", 25000),
                          ("utilities", 20000), ("shopping", 12000), ("health", 5000)]:
@@ -250,9 +251,9 @@ def messy_csv(existing: list[dict], as_of: date, seed: int = 7) -> str:
 
     r = random.Random(seed)
     rows: list[list[str]] = []
-    merchants = [("Mega Mart", 4000, 9000), ("Al-Noor Grocers", 600, 1800), ("PetroOne", 3500, 6000),
-                 ("QuickBite Delivery", 900, 2000), ("Karahi House", 2500, 6000), ("Pharma Plus", 400, 2000),
-                 ("Bazaar Online", 1500, 5000), ("RideNow", 300, 800), ("Sabzi Mandi", 800, 1800)]
+    merchants = [("Imtiaz Super Market", 4000, 9000), ("Al-Noor Grocers", 600, 1800), ("PSO Fuel", 3500, 6000),
+                 ("Foodpanda", 900, 2000), ("Karahi House", 2500, 6000), ("Servaid Pharmacy", 400, 2000),
+                 ("Daraz", 1500, 5000), ("inDrive", 300, 800), ("Sabzi Mandi", 800, 1800)]
     styles = ["iso", "dmy", "dmon", "dmy"]
     for i in range(30):
         name, lo, hi = r.choice(merchants)
@@ -264,7 +265,7 @@ def messy_csv(existing: list[dict], as_of: date, seed: int = 7) -> str:
         d = as_of - timedelta(days=r.randint(1, 20))
         while d.day <= 12:
             d -= timedelta(days=1)
-        rows.append([_fmt(d, "mdy"), "RideNow - trip", f"{round(r.uniform(300, 700) / 10) * 10}", ""])
+        rows.append([_fmt(d, "mdy"), "inDrive - ride", f"{round(r.uniform(300, 700) / 10) * 10}", ""])
     # Exact duplicates of transactions already in the ledger.
     hh = [t for t in existing if t["amount"] < 0 and t["kind"] == "normal"
           and as_of - timedelta(days=45) <= t["posted_on"] <= as_of - timedelta(days=15)]
@@ -278,25 +279,25 @@ def messy_csv(existing: list[dict], as_of: date, seed: int = 7) -> str:
     rows.append(list(rows[0]))
     rows.append(list(rows[5]))
     # Negative refunds and credits.
-    bo = next((x for x in rows if x[1].startswith("Bazaar Online")), None)
+    bo = next((x for x in rows if x[1].startswith("Daraz")), None)
     if bo:
-        rows.append([bo[0], "REFUND - Bazaar Online order", f"-{int(bo[2].replace(',', '')) // 2}", ""])
-    rows.append([_fmt(as_of - timedelta(days=3), "iso"), "Reversal QuickBite Delivery", "-650", ""])
+        rows.append([bo[0], "REFUND - Daraz order", f"-{int(bo[2].replace(',', '')) // 2}", ""])
+    rows.append([_fmt(as_of - timedelta(days=3), "iso"), "Reversal Foodpanda", "-650", ""])
     rows.append([_fmt(as_of - timedelta(days=2), "dmon"), "Freelance Design Client - payment received", "-20,000", "Other income"])
     # Malformed rows (well over 10% of the file once the extras below are added).
     rows.append(["31/02/2026", "Karahi House - dinner", "3,200", ""])
-    rows.append(["yesterday", "Mega Mart - POS purchase", "5,400", ""])
-    rows.append([_fmt(as_of - timedelta(days=6), "iso"), "Pharma Plus - medicines", "abc", ""])
+    rows.append(["yesterday", "Imtiaz Super Market - POS purchase", "5,400", ""])
+    rows.append([_fmt(as_of - timedelta(days=6), "iso"), "Servaid Pharmacy - medicines", "abc", ""])
     rows.append([_fmt(as_of - timedelta(days=7), "iso"), "Al-Noor Grocers", "", ""])
     rows.append([_fmt(as_of - timedelta(days=8), "iso"), "", "500", ""])
     rows.append([_fmt(as_of - timedelta(days=9), "iso"), "Karahi House", "Gulberg", "2500", ""])  # stray comma
-    rows.append([_fmt(as_of - timedelta(days=10), "iso"), "PetroOne fuel", "1e5", ""])
+    rows.append([_fmt(as_of - timedelta(days=10), "iso"), "PSO Fuel", "1e5", ""])
     # Hostile and unusual text that should import safely.
-    rows.append([_fmt(as_of - timedelta(days=5), "iso"), '<script>alert("hi")</script>Mega Mart', "2,150", ""])
+    rows.append([_fmt(as_of - timedelta(days=5), "iso"), '<script>alert("hi")</script>Imtiaz Super Market', "2,150", ""])
     rows.append([_fmt(as_of - timedelta(days=4), "iso"), "☕ Chai Corner 😀", "350", ""])
-    rows.append([_fmt(as_of - timedelta(days=11), "iso"), "Style Hub " + "very long description " * 15, "4,500", ""])
+    rows.append([_fmt(as_of - timedelta(days=11), "iso"), "Khaadi " + "very long description " * 15, "4,500", ""])
     # Something dated in the future.
-    rows.append([_fmt(as_of + timedelta(days=20), "iso"), "Mega Mart - POS purchase", "6,100", ""])
+    rows.append([_fmt(as_of + timedelta(days=20), "iso"), "Imtiaz Super Market - POS purchase", "6,100", ""])
 
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")

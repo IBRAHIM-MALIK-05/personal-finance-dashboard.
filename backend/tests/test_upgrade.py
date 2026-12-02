@@ -35,8 +35,11 @@ def old_url(tmp_path):
 
 
 def counts(url):
+    """Rows per table.  Rules are counted as the person's own (source 'user'): start-up also adds
+    any built-in rules a budget is missing, which test_upgrade_adds_the_new_built_in_rules checks."""
     with create_engine(url).connect() as c:
-        return {t: c.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar() for t in COUNTED}
+        return {t: c.execute(text(f"SELECT COUNT(*) FROM {t}" + (" WHERE source = 'user'" if t == "rules" else "")))
+                .scalar() for t in COUNTED}
 
 
 def old_ids(url, sql):
@@ -160,3 +163,19 @@ def test_unknown_schema_version_is_refused(tmp_path):
         c.execute(text("UPDATE meta SET value = '99' WHERE key = 'schema_version'"))
     app = create_app({"DATABASE_URL": url, "AS_OF": AS_OF, "SECRET_KEY": "x"})
     assert "schema 99" in app.extensions["db_error"] and "--reset" in app.extensions["db_error"]
+
+
+def test_upgrade_adds_the_new_built_in_rules_and_keeps_the_old_ones(old_url):
+    from app.engine.categories import SYSTEM_RULES
+    with create_engine(old_url).connect() as c:
+        old_system = set(c.execute(text("SELECT workspace_id, pattern FROM rules WHERE source = 'system'")).all())
+    db = Database(old_url, "upgrade test")
+    report = migrate(db)
+    assert any("new built-in categorisation rule" in line for line in report)
+    with create_engine(old_url).connect() as c:
+        workspaces = [r[0] for r in c.execute(text("SELECT id FROM workspaces"))]
+        system = set(c.execute(text("SELECT workspace_id, pattern FROM rules WHERE source = 'system'")).all())
+    new_ids = {old: new for old, new in zip(sorted({w for w, _ in old_system}), sorted(workspaces))}
+    assert {(new_ids[w], p) for w, p in old_system} <= system           # nothing removed
+    assert {(w, p) for w in workspaces for p, _ in SYSTEM_RULES} <= system  # every budget has the new ones
+    assert not any("built-in" in line for line in migrate(db))          # a second start adds nothing

@@ -4,7 +4,7 @@
 {% block title %}Clients{% endblock %}
 {% block content %}
 {{ m.page_header('Your clients', 'You only see budgets a household chose to share, at the level they chose. You can’t change their data, but you can leave notes on budgets.') }}
-<div class="cols-2">
+<div class="cols-2 cols-even">
   {% for c in clients %}
   <section class="card" aria-labelledby="cl-{{ c.workspace.id }}">
     <div class="card-header">

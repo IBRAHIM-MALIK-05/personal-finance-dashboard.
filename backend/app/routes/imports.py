@@ -139,7 +139,7 @@ def decide_row(draft_id: int, row_no: int):
             flash("Choose one of the dates.", "error")
     elif action == "fix":
         ov = {}
-        for field in ("date", "description", "amount"):
+        for field in ("date", "description", "amount", "debit", "credit"):  # debit/credit: split-column files
             if f.get(field) is not None:
                 ov[field] = f.get(field, "")
         if "date" in ov:

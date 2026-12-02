@@ -276,8 +276,8 @@ class Analysis:
 
 
 def derive_payee(description: str) -> str:
-    """'QuickBite Delivery - Order #4471' -> 'QuickBite Delivery';
-    'REFUND - Bazaar Online order' -> 'Bazaar Online'."""
+    """'Foodpanda - Order #4471' -> 'Foodpanda';
+    'REFUND - Daraz order' -> 'Daraz'."""
     s = REFUND_WORDS.sub("", description).strip(" -–:/|")
     s = re.split(r"\s+[-–/|]\s+", s, maxsplit=1)[0]
     s = re.sub(r"(?i)\b(ref|txn|order|inv)\b\.?\s*#?\s*\d\w*", "", s)
@@ -288,8 +288,9 @@ def derive_payee(description: str) -> str:
 
 
 def same_payee(a: str, b: str) -> bool:
-    """Loose payee comparison for refunds: 'bazaar online order' ~ 'bazaar online'."""
-    x, y = normalise_payee(a), normalise_payee(b)
+    """Loose payee comparison for refunds: 'daraz order' ~ 'daraz', and
+    'REFUND Daraz' ~ 'Daraz' (a Payee column can carry the refund word)."""
+    x, y = normalise_payee(REFUND_WORDS.sub(" ", a)), normalise_payee(REFUND_WORDS.sub(" ", b))
     return bool(x and y) and (x == y or x.startswith(y + " ") or y.startswith(x + " "))
 
 
@@ -392,7 +393,12 @@ def analyse(
 
         # -- amount --
         try:
-            if sign == "split":
+            typed_single = "amount" in ov and not ({"debit", "credit"} & ov.keys())
+            if sign == "split" and typed_single:
+                # one signed amount typed as a fix (money out negative), e.g. saved before the
+                # file was switched to separate money-in / money-out columns
+                value = parse_amount(ov["amount"])
+            elif sign == "split":
                 out_txt = _cell(raw, mapping, "debit", ov).strip()
                 in_txt = _cell(raw, mapping, "credit", ov).strip()
                 out_v = parse_amount(out_txt) if out_txt else 0
@@ -434,7 +440,7 @@ def analyse(
             continue
 
         # -- refunds --
-        if REFUND_WORDS.search(row.description) and row.amount is not None:
+        if REFUND_WORDS.search(f"{row.description} {row.payee}") and row.amount is not None:  # Payee-only files too
             if row.amount < 0:
                 row.issues.append(Issue(
                     "REFUND_SIGN", "decision",
