@@ -55,13 +55,14 @@ class Database:
         self.simulated_failure: Callable[[], bool] = lambda: False
         kwargs = {"future": True, "pool_pre_ping": True}
         if url.startswith("sqlite"):
-            kwargs["connect_args"] = {"check_same_thread": False}
+            kwargs["connect_args"] = {"check_same_thread": False, "timeout": 5}
         self.engine: Engine = create_engine(url, **kwargs)
         if url.startswith("sqlite"):
             @event.listens_for(self.engine, "connect")
             def _fk_on(dbapi_conn, _):  # pragma: no cover - trivial
                 cur = dbapi_conn.cursor()
                 cur.execute("PRAGMA foreign_keys=ON")
+                cur.execute("PRAGMA busy_timeout=5000")
                 cur.close()
 
     @property
@@ -102,12 +103,16 @@ class Database:
     def write(self):
         """One atomic transaction.  Every service write goes through here, so a
         failure never leaves half a change behind."""
+        if self.simulated_failure():
+            raise StorageError(
+                "Saving is switched off (storage-failure simulation is on in Settings)."
+            )
         try:
             with self.engine.begin() as conn:
                 flag = conn.execute(
                     select(meta.c.value).where(meta.c.key == "simulate_storage_failure")
                 ).scalar()
-                if flag == "1" or self.simulated_failure():
+                if flag == "1":
                     raise StorageError(
                         "Saving is switched off (storage-failure simulation is on in Settings)."
                     )

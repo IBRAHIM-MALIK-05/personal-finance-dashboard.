@@ -22,7 +22,7 @@ MAX_NOTE = 500
 
 _SCRIPT = re.compile(r"(?is)<(script|style)\b[^>]*>.*?(</\1\s*>|$)")
 _TAG = re.compile(r"<[^>]*>")
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _SPACE = re.compile(r"\s+")
 
 
@@ -43,7 +43,10 @@ def sanitize_text(raw: object, max_len: int = MAX_TEXT) -> Clean:
     notes: list[str] = []
     s = unicodedata.normalize("NFC", s)
     if _SCRIPT.search(s) or _TAG.search(s):
-        s = _TAG.sub("", _SCRIPT.sub("", s))
+        prev = None
+        while prev != s:
+            prev = s
+            s = _TAG.sub("", _SCRIPT.sub("", s))
         notes.append("removed HTML/script tags")
     if _CONTROL.search(s):
         s = _CONTROL.sub("", s)
@@ -57,7 +60,7 @@ def sanitize_text(raw: object, max_len: int = MAX_TEXT) -> Clean:
 
 def csv_safe(text: str) -> str:
     """Neutralise spreadsheet formula injection in exported text cells."""
-    if text and text[0] in "=+-@\t\r":
+    if text and text[0] in "=+-@\t\r\n":
         return "'" + text
     return text
 
@@ -66,7 +69,6 @@ def csv_safe(text: str) -> str:
 class FormResult:
     values: dict
     errors: dict[str, str]
-    notes: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -81,7 +83,6 @@ def validate_transaction(form: dict, today: date) -> FormResult:
     """
     errors: dict[str, str] = {}
     values: dict = {}
-    notes: list[str] = []
 
     try:
         parsed = parse_flexible(form.get("posted_on", ""), "DMY")
@@ -111,11 +112,9 @@ def validate_transaction(form: dict, today: date) -> FormResult:
     if not payee.value:
         errors["payee"] = "Enter who you paid or who paid you."
     values["payee"] = payee.value
-    notes += [f"Payee: {n}" for n in payee.notes]
 
     desc = sanitize_text(form.get("description", ""), MAX_DESCRIPTION)
     values["description"] = desc.value
-    notes += [f"Description: {n}" for n in desc.notes]
 
     note = sanitize_text(form.get("note", ""), MAX_NOTE)
     values["note"] = note.value
@@ -127,7 +126,7 @@ def validate_transaction(form: dict, today: date) -> FormResult:
 
     if "amount_abs" in values and not errors.get("direction"):
         values["amount"] = -values["amount_abs"] if direction == "out" else values["amount_abs"]
-    return FormResult(values, errors, notes)
+    return FormResult(values, errors)
 
 
 def validate_money_field(raw: object, label: str, *, allow_zero: bool = False) -> tuple[int | None, str | None]:

@@ -26,22 +26,26 @@ def create_draft(db: Database, actor: Actor, file_name: str, content: bytes) -> 
     header, body = importer.read_csv(content)  # raises ImportFatal with a recovery message
     text = content.decode("utf-8-sig")
     settings = importer.Settings(mapping=importer.guess_mapping(header))
+    clean_name = sanitize_text(file_name, 200).value or "upload.csv"
     with db.write() as conn:
         conn.execute(delete(T.import_drafts).where(T.import_drafts.c.workspace_id == actor.workspace_id,
                                                    T.import_drafts.c.profile_id == actor.profile_id))
         draft_id = conn.execute(insert(T.import_drafts).values(
             workspace_id=actor.workspace_id, profile_id=actor.profile_id,
-            file_name=sanitize_text(file_name, 200).value or "upload.csv", content=text,
+            file_name=clean_name, content=text,
             settings_json=settings.to_json(), created_at=now())).inserted_primary_key[0]
-        audit(conn, actor, "import.upload", f"Uploaded {file_name} ({len(body)} rows) for review")
+        audit(conn, actor, "import.upload", f"Uploaded {clean_name} ({len(body)} rows) for review")
     return draft_id
 
 
-def get_draft(conn: Connection, actor: Actor, draft_id: int) -> dict:
+def get_draft(conn: Connection, actor: Actor, draft_id: int, lock: bool = False) -> dict:
     require(actor, "import")
-    r = conn.execute(select(T.import_drafts).where(
+    q = select(T.import_drafts).where(
         T.import_drafts.c.id == draft_id, T.import_drafts.c.workspace_id == actor.workspace_id,
-        T.import_drafts.c.profile_id == actor.profile_id)).first()
+        T.import_drafts.c.profile_id == actor.profile_id)
+    if lock:
+        q = q.with_for_update()
+    r = conn.execute(q).first()
     if r is None:
         raise NotFound("This import draft has expired or was already imported. Start the import again.")
     return dict(r._mapping)
@@ -59,10 +63,14 @@ def discard_draft(db: Database, actor: Actor, draft_id: int) -> None:
     require(actor, "import")
     with db.write() as conn:
         get_draft(conn, actor, draft_id)
-        conn.execute(delete(T.import_drafts).where(T.import_drafts.c.id == draft_id))
+        deleted = conn.execute(delete(T.import_drafts).where(
+            T.import_drafts.c.id == draft_id, T.import_drafts.c.workspace_id == actor.workspace_id))
+        if deleted.rowcount != 1:
+            raise NotFound("This import draft has expired or was already imported. Start the import again.")
 
 
 def analyse_draft(conn: Connection, actor: Actor, draft: dict, today: date) -> importer.Analysis:
+    require(actor, "import")
     existing = [txn_from_row(r) for r in conn.execute(select(T.transactions).where(
         T.transactions.c.workspace_id == actor.workspace_id))]
     return importer.analyse(draft["content"], importer.Settings.from_json(draft["settings_json"]),
@@ -74,7 +82,7 @@ def commit_draft(db: Database, actor: Actor, draft_id: int, today: date) -> int:
     transaction.  If anything fails, nothing is imported."""
     require(actor, "import")
     with db.write() as conn:
-        draft = get_draft(conn, actor, draft_id)
+        draft = get_draft(conn, actor, draft_id, lock=True)
         analysis = analyse_draft(conn, actor, draft, today)  # re-checked inside the transaction
         if not analysis.can_commit:
             raise ImportBlocked(analysis.blocking)
@@ -113,13 +121,17 @@ def commit_draft(db: Database, actor: Actor, draft_id: int, today: date) -> int:
             if r.refund_of_row and r.refund_of_row in new_ids:
                 conn.execute(update(T.transactions).where(T.transactions.c.id == new_ids[r.row_no])
                              .values(refund_of=new_ids[r.refund_of_row]))
-        conn.execute(delete(T.import_drafts).where(T.import_drafts.c.id == draft_id))
+        deleted = conn.execute(delete(T.import_drafts).where(
+            T.import_drafts.c.id == draft_id, T.import_drafts.c.workspace_id == actor.workspace_id))
+        if deleted.rowcount != 1:
+            raise NotFound("This import draft has expired or was already imported. Start the import again.")
         audit(conn, actor, "import.commit",
               f"Imported {len(rows)} transactions from {draft['file_name']} ({len(skipped)} rows skipped)")
     return batch_id
 
 
 def list_batches(conn: Connection, actor: Actor) -> list[dict]:
+    require(actor, "view_details")
     rows = conn.execute(select(T.import_batches).where(T.import_batches.c.workspace_id == actor.workspace_id)
                         .order_by(T.import_batches.c.id.desc())).all()
     out = []
@@ -130,9 +142,13 @@ def list_batches(conn: Connection, actor: Actor) -> list[dict]:
     return out
 
 
-def get_batch(conn: Connection, actor: Actor, batch_id: int) -> dict:
-    r = conn.execute(select(T.import_batches).where(T.import_batches.c.id == batch_id,
-                                                    T.import_batches.c.workspace_id == actor.workspace_id)).first()
+def get_batch(conn: Connection, actor: Actor, batch_id: int, lock: bool = False) -> dict:
+    require(actor, "view_details")
+    q = select(T.import_batches).where(T.import_batches.c.id == batch_id,
+                                       T.import_batches.c.workspace_id == actor.workspace_id)
+    if lock:
+        q = q.with_for_update()
+    r = conn.execute(q).first()
     if r is None:
         raise NotFound("That import does not exist in this budget.")
     d = dict(r._mapping)
@@ -154,7 +170,7 @@ class UndoPreview:
 
 def undo_preview(conn: Connection, actor: Actor, batch_id: int, lock: bool = False) -> UndoPreview:
     require(actor, "undo")
-    batch = get_batch(conn, actor, batch_id)
+    batch = get_batch(conn, actor, batch_id, lock=lock)
     if batch["status"] == "undone":
         raise ValidationFailed({"batch": "This import has already been undone."})
     if batch["status"] == "partial":  # a second undo would split the removed rows over two undos
@@ -205,7 +221,7 @@ def redo_import(db: Database, actor: Actor, batch_id: int) -> int:
     """Put back rows removed by an undo, exactly as they were."""
     require(actor, "undo")
     with db.write() as conn:
-        batch = get_batch(conn, actor, batch_id)
+        batch = get_batch(conn, actor, batch_id, lock=True)
         if batch["status"] not in ("undone", "partial"):
             raise ValidationFailed({"batch": "Only an undone import can be restored."})
         # Every row an undo removed and nothing has put back yet - not only the latest undo's,
@@ -269,8 +285,7 @@ def export_transactions_csv(conn: Connection, actor: Actor, start: date | None, 
         w.writerow([r.posted_on.isoformat(), csv_safe(r.payee), csv_safe(r.description),
                     CATEGORIES[r.category_id].name, r.kind, format_rupees_plain(r.amount),
                     f"import #{r.import_batch_id}" if r.import_batch_id else "manual/seed"])
-    with_audit = out.getvalue()
-    return with_audit
+    return out.getvalue()
 
 
 def export_summary_csv(rows: list[dict]) -> str:

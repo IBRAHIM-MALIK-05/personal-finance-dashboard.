@@ -65,6 +65,8 @@ def storage():
     S.require(g.actor, "edit")
     on = request.form.get("simulate") == "1"
     session[STORAGE_SWITCH] = on  # only this browser is affected
+    if not on:
+        S.set_meta(get_db(), STORAGE_SWITCH, "0")
     flash("Storage failure simulation is ON: saving will fail until you switch it off." if on
           else "Storage failure simulation is off. Saving works again.", "info")
     return redirect(url_for("settings.index") + "#storage")

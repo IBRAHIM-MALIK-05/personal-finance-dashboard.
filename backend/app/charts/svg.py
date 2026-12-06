@@ -78,14 +78,18 @@ def area(top: list[tuple[float, float]], bottom: list[tuple[float, float]]) -> s
 
 
 def compact_pkr(paisa: float) -> str:
-    """Axis labels: 'Rs 50k', 'Rs 1.2M', '-Rs 20k'."""
+    """Axis labels: 'Rs 50k', 'Rs 1.5k', 'Rs 1.2M', '-Rs 20k'."""
     r = paisa / 100
+    if abs(r) < 0.5:
+        return "Rs 0"
     sign = "-" if r < 0 else ""
     r = abs(r)
-    if r >= 1_000_000:
+    if r >= 999_500:
         s = f"{r / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
-    elif r >= 1_000:
+    elif r >= 10_000:
         s = f"{r / 1_000:.0f}k"
+    elif r >= 999.5:
+        s = f"{r / 1_000:.1f}".rstrip("0").rstrip(".") + "k"
     else:
         s = f"{r:.0f}"
     return f"{sign}Rs {s}"

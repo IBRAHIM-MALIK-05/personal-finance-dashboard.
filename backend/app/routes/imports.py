@@ -51,7 +51,9 @@ def upload():
     try:
         draft_id = S.create_draft(get_db(), g.actor, name, content)
     except importer.ImportFatal as e:
-        return render_template("pages/imports/start.html", batches=[], fatal=str(e), file_name=name), 422
+        with get_db().read() as conn:
+            batches = S.list_batches(conn, g.actor)
+        return render_template("pages/imports/start.html", batches=batches, fatal=str(e), file_name=name), 422
     return redirect(url_for("imports.mapping", draft_id=draft_id))
 
 
@@ -97,11 +99,8 @@ def mapping(draft_id: int):
             flash("Some required choices are still missing. See the highlighted items.", "error")
             return redirect(url_for("imports.mapping", draft_id=draft_id))
         return redirect(url_for("imports.review", draft_id=draft_id))
-    preview = []
-    if not analysis.missing and analysis.sign:
-        preview = analysis.rows[:6]
     return render_template("pages/imports/map_columns.html", draft=draft, settings=settings, a=analysis,
-                           fields=importer.FIELDS, labels=importer.FIELD_LABELS, preview=preview,
+                           fields=importer.FIELDS, labels=importer.FIELD_LABELS,
                            sample_rows=analysis.rows[:5])
 
 
@@ -123,7 +122,7 @@ def review(draft_id: int):
 @bp.post("/import/<int:draft_id>/row/<int:row_no>")
 def decide_row(draft_id: int, row_no: int):
     S.require(g.actor, "import")
-    draft, settings, _ = _load(draft_id)
+    _, settings, _ = _load(draft_id)
     f = request.form
     action = f.get("action")
     if action in ("import", "skip"):
@@ -158,7 +157,7 @@ def decide_row(draft_id: int, row_no: int):
 @bp.post("/import/<int:draft_id>/bulk")
 def bulk(draft_id: int):
     S.require(g.actor, "import")
-    draft, settings, a = _load(draft_id)
+    _, settings, a = _load(draft_id)
     act = request.form.get("action", "")
     if act == "skip_errors":
         settings.decisions.update(importer.skip_errors(a))

@@ -16,11 +16,16 @@
   <form method="post" action="{{ url_for('whatif.add') }}" class="change-form" id="wf-cancel" data-tab-label="Cancel bill">
     {{ csrf_field() }}<input type="hidden" name="kind" value="cancel_bill">
     <h3>{{ ic.icon('x', 18) }}Cancel a recurring bill</h3>
+    {% set cancelable = v.snap.bills|selectattr('active')|selectattr('amount', 'lt', 0)|list %}
+    {% if cancelable %}
     <div class="row-fields">
       <div class="field"><label for="wb">Bill</label>
-        <select id="wb" name="bill_id">{% for b in v.snap.bills if b.active and b.amount < 0 %}<option value="{{ b.id }}">{{ b.name }} ({{ b.amount|pkr }} {{ b.cadence }})</option>{% endfor %}</select></div>
+        <select id="wb" name="bill_id">{% for b in cancelable %}<option value="{{ b.id }}">{{ b.name }} ({{ b.amount|pkr }} {{ b.cadence }})</option>{% endfor %}</select></div>
       <div class="actions"><button class="secondary" type="submit">Add: cancel this bill</button></div>
     </div>
+    {% else %}
+    <p class="muted mb-0">No active outgoing recurring bills to cancel. Add one on <a href="{{ url_for('bills.index') }}">Recurring</a> first.</p>
+    {% endif %}
   </form>
 
   <form method="post" action="{{ url_for('whatif.add') }}" class="change-form" id="wf-scale" data-tab-label="Adjust category">
@@ -42,7 +47,7 @@
     <div class="row-fields">
       <div class="field"><label for="wl">What is it?</label><input id="wl" name="label" type="text" maxlength="60" placeholder="e.g. Wedding gift"></div>
       <div class="field"><label for="wa">Amount (Rs)</label><input id="wa" name="amount" inputmode="decimal" required></div>
-      <div class="field"><label for="wd">Date</label><input id="wd" name="on" type="date" required min="{{ today.isoformat() }}"></div>
+      <div class="field"><label for="wd">Date</label><input id="wd" name="on" type="date" required min="{{ tomorrow }}"></div>
     </div>
     <fieldset><legend>Money in or out?</legend>
       <label class="choice"><input type="radio" name="direction" value="out" checked> Out</label>
@@ -59,7 +64,7 @@
     </div>
     <div class="row-fields">
       <div class="field"><label for="rc">How often</label><select id="rc" name="cadence"><option>weekly</option><option selected>monthly</option></select></div>
-      <div class="field"><label for="rd">Starting</label><input id="rd" name="on" type="date" required min="{{ today.isoformat() }}"></div>
+      <div class="field"><label for="rd">Starting</label><input id="rd" name="on" type="date" required min="{{ tomorrow }}"></div>
     </div>
     <fieldset><legend>Money in or out?</legend>
       <label class="choice"><input type="radio" name="direction" value="out" checked> Out</label>

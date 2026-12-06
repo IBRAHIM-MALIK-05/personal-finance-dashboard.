@@ -200,7 +200,6 @@ class Issue:
     code: str
     severity: Literal["error", "decision", "info"]
     message: str
-    field: str | None = None
 
 
 @dataclass
@@ -359,20 +358,22 @@ def analyse(
             if p.ambiguous:
                 row.date_candidates = p.candidates
                 if chosen:
-                    row.posted_on = date.fromisoformat(chosen)
-                    row.issues.append(Issue("DATE_CHOSEN", "info", f"You chose {human(row.posted_on)} for ‘{date_text}’.", "date"))
+                    try:
+                        row.posted_on = date.fromisoformat(chosen)
+                    except ValueError as exc:
+                        raise DateParseError("That chosen date is not valid.") from exc
+                    row.issues.append(Issue("DATE_CHOSEN", "info", f"You chose {human(row.posted_on)} for ‘{date_text}’."))
                 elif p.value:
                     row.posted_on = p.value
                     row.issues.append(Issue(
                         "DATE_BY_FILE_ORDER", "info",
-                        f"‘{date_text}’ read as {human(p.value)} using the file’s {settings.date_order} setting.", "date",
+                        f"‘{date_text}’ read as {human(p.value)} using the file’s {settings.date_order} setting.",
                     ))
                 else:
                     a, b = p.candidates
                     row.issues.append(Issue(
                         "DATE_AMBIGUOUS", "decision",
                         f"‘{date_text}’ could be {human(a)} or {human(b)}. Choose one, or set the day/month order for the whole file.",
-                        "date",
                     ))
             else:
                 row.posted_on = p.value
@@ -380,16 +381,15 @@ def analyse(
                     row.issues.append(Issue(
                         "DATE_OTHER_ORDER", "info",
                         f"‘{date_text}’ only makes sense as {human(p.value)} ({p.pattern}), "
-                        f"unlike the file’s {settings.date_order} setting. Check it is right.", "date",
+                        f"unlike the file’s {settings.date_order} setting. Check it is right.",
                     ))
             if row.posted_on and row.posted_on > as_of:
                 row.issues.append(Issue(
                     "DATE_FUTURE", "decision",
                     f"Dated {human(row.posted_on)}, which is after today. Bank exports normally contain only past transactions.",
-                    "date",
                 ))
         except DateParseError as exc:
-            row.issues.append(Issue("DATE_INVALID", "error", str(exc), "date"))
+            row.issues.append(Issue("DATE_INVALID", "error", str(exc)))
 
         # -- amount --
         try:
@@ -405,17 +405,17 @@ def analyse(
                 in_v = parse_amount(in_txt) if in_txt else 0
                 value = abs(in_v) - abs(out_v)
                 if out_txt and in_txt:
-                    row.issues.append(Issue("BOTH_SIDES", "info", "Both money-in and money-out are filled; we used the difference.", "amount"))
+                    row.issues.append(Issue("BOTH_SIDES", "info", "Both money-in and money-out are filled; we used the difference."))
             else:
                 value = parse_amount(_cell(raw, mapping, "amount", ov))
                 if sign == "positive_is_out":
                     value = -value
             if value == 0:
-                row.issues.append(Issue("AMOUNT_ZERO", "error", "Amount is zero.", "amount"))
+                row.issues.append(Issue("AMOUNT_ZERO", "error", "Amount is zero."))
             elif sign is not None:
                 row.amount = value
         except AmountError as exc:
-            row.issues.append(Issue("AMOUNT_INVALID", "error", str(exc), "amount"))
+            row.issues.append(Issue("AMOUNT_INVALID", "error", str(exc)))
 
         # -- text --
         desc = sanitize_text(_cell(raw, mapping, "description", ov))
@@ -423,9 +423,9 @@ def analyse(
         payee = sanitize_text(payee_raw if payee_raw.strip() else derive_payee(desc.value), 60)
         row.description, row.payee = desc.value, payee.value
         if not row.description and not row.payee:
-            row.issues.append(Issue("TEXT_MISSING", "error", "Description is empty.", "description"))
+            row.issues.append(Issue("TEXT_MISSING", "error", "Description is empty."))
         for n in desc.notes + payee.notes:
-            row.issues.append(Issue("TEXT_CLEANED", "info", f"For safety we {n}.", "description"))
+            row.issues.append(Issue("TEXT_CLEANED", "info", f"For safety we {n}."))
 
         # -- category --
         cat_text = _cell(raw, mapping, "category", ov)
@@ -445,7 +445,6 @@ def analyse(
                 row.issues.append(Issue(
                     "REFUND_SIGN", "decision",
                     "This looks like a refund but reads as money out. Check the sign setting, or import it as it is.",
-                    "amount",
                 ))
             else:
                 row.kind = "refund"
@@ -457,6 +456,7 @@ def analyse(
                     else:
                         row.refund_of_row, row.category_id = original.row_no, original.category_id
                         when = f"row {original.row_no}"
+                    row.category_source = "rule"
                     row.category_reason = "Same category as the original purchase"
                     row.issues.append(Issue("REFUND_MATCHED", "info", f"Refund of a {row.payee} purchase ({when}). It reduces that category’s spending."))
                 else:
@@ -498,6 +498,30 @@ def analyse(
         elif not row.decisions_needed:
             row.decision = "import"
 
+    # Second pass: reverse-chronological CSVs place refunds above their original purchase.
+    for row in rows:
+        if (row.kind == "refund" and row.refund_of is None and row.refund_of_row is None
+                and row.posted_on and row.amount is not None and row.amount > 0):
+            lo = row.posted_on - timedelta(days=REFUND_LOOKBACK_DAYS)
+            candidates = [
+                r for r in rows
+                if r is not row and r.posted_on and r.amount is not None and r.amount < 0
+                and r.decision != "skip" and not r.errors
+                and same_payee(r.payee, row.payee) and abs(r.amount) >= row.amount
+                and lo <= r.posted_on <= row.posted_on
+            ]
+            if candidates:
+                orig = max(candidates, key=lambda r: r.posted_on)
+                row.refund_of_row = orig.row_no
+                row.category_id = orig.category_id
+                row.category_source = "rule"
+                row.category_reason = "Same category as the original purchase"
+                row.issues = [i for i in row.issues if i.code != "REFUND_UNMATCHED"]
+                row.issues.append(Issue(
+                    "REFUND_MATCHED", "info",
+                    f"Refund of a {row.payee} purchase (row {orig.row_no}). It reduces that category’s spending.",
+                ))
+
     blocking: list[str] = []
     if missing:
         blocking.append("Map the required columns: " + ", ".join(FIELD_LABELS[m] for m in missing) + ".")
@@ -527,7 +551,8 @@ def _find_original(refund: Row, existing: list[Txn], rows: list[Row]):
                 and same_payee(t.payee, refund.payee)):
             return t
     for r in reversed(rows[:-1]):
-        if (r.posted_on and r.amount is not None and r.amount < 0 and same_payee(r.payee, refund.payee)
+        if (r.posted_on and r.amount is not None and r.amount < 0 and r.decision != "skip"
+                and same_payee(r.payee, refund.payee)
                 and abs(r.amount) >= refund.amount and lo <= r.posted_on <= refund.posted_on and not r.errors):
             return r
     return None

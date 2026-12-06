@@ -27,9 +27,11 @@ def describe(adj: Adjustment, bills: dict[int, RecurringBill]) -> str:
         verb = "less" if adj.percent < 0 else "more"
         return f"Spend {abs(adj.percent)}% {verb} on {name_of(adj.category_id or '')}"
     if adj.kind == "one_off":
-        return f"One-off {adj.label or 'item'} {format_pkr(adj.amount, signed=True)} on {human(adj.on)}"
+        when = f" on {human(adj.on)}" if adj.on else ""
+        return f"One-off {adj.label or 'item'} {format_pkr(adj.amount, signed=True)}{when}"
     if adj.kind == "add_recurring":
-        return f"New {adj.cadence} {adj.label or 'item'} {format_pkr(adj.amount, signed=True)} from {human(adj.on)}"
+        when = f" from {human(adj.on)}" if adj.on else ""
+        return f"New {adj.cadence} {adj.label or 'item'} {format_pkr(adj.amount, signed=True)}{when}"
     return adj.kind
 
 

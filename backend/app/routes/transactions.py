@@ -6,6 +6,7 @@ from flask import Blueprint, flash, g, redirect, render_template, request, url_f
 from .. import services as S
 from ..context import get_db, today
 from ..engine.categories import CATEGORIES, categorise
+from ..engine.money import format_rupees_input
 from .helpers import recent_months, safe_next
 
 bp = Blueprint("transactions", __name__)
@@ -50,7 +51,7 @@ def new():
 
 def _form_values(row: dict) -> dict:
     return {"posted_on": row["posted_on"].isoformat(),
-            "amount": f"{abs(row['amount']) / 100:.2f}".rstrip("0").rstrip("."),
+            "amount": format_rupees_input(abs(row["amount"])),
             "direction": "in" if row["amount"] > 0 else "out", "payee": row["payee"],
             "description": row["description"], "category_id": row["category_id"], "note": row["note"],
             "version": row["version"]}
@@ -71,7 +72,9 @@ def edit(txn_id: int):
             flash("Transaction updated.", "success")
             return redirect(next_url)
         except S.ValidationFailed as e:
-            errors, values = e.errors, {**request.form.to_dict(), "version": row["version"]}
+            submitted_ver = request.form.get("version", type=int)
+            errors, values = e.errors, {**request.form.to_dict(),
+                                      "version": submitted_ver if submitted_ver is not None else row["version"]}
     return render_template("pages/transactions/form.html", errors=errors, values=values, mode="edit", row=row,
                            next_url=next_url), \
         (400 if errors else 200)

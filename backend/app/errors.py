@@ -6,6 +6,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from . import services as S
 from .database import StorageError
+from .routes.helpers import safe_referrer
 
 ERROR_PAGE = "pages/errors/error.html"
 
@@ -44,7 +45,7 @@ def register_error_handlers(app: Flask) -> None:
     def storage(e):
         return _page(503, "Your change was not saved",
                      f"{e} Nothing was changed: your data is as it was before. You can try again in a moment.",
-                     [("Try again", request.referrer or url_for("dashboard.index")),
+                     [("Try again", safe_referrer(request.referrer, request.host_url, url_for("dashboard.index"))),
                       ("Storage settings", url_for("settings.index") + "#storage")])
 
     @app.errorhandler(RequestEntityTooLarge)
@@ -54,4 +55,5 @@ def register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(S.EditConflict)
     def conflict(e):
-        return render_template("pages/errors/conflict.html", e=e), 409
+        back_url = safe_referrer(request.referrer, request.host_url, url_for("dashboard.index"))
+        return render_template("pages/errors/conflict.html", e=e, back_url=back_url), 409

@@ -75,27 +75,14 @@ def parse_amount(text: object) -> int:
     return -paisa if negative else paisa
 
 
-def rupees(paisa: int) -> Decimal:
-    return Decimal(paisa) / PAISA_PER_RUPEE
-
-
-def format_pkr(paisa: int, *, signed: bool = False, compact: bool = False) -> str:
-    """Human formatting: ``Rs 1,234`` / ``-Rs 1,234.50`` / ``Rs 1.2M``.
+def format_pkr(paisa: int, *, signed: bool = False) -> str:
+    """Human formatting: ``Rs 1,234`` / ``-Rs 1,234.50``.
 
     Decimals are only shown when there are paisa, which keeps screens calm.
     ``signed=True`` adds an explicit ``+`` to inflows (used in ledgers).
     """
     sign = "-" if paisa < 0 else ("+" if signed and paisa > 0 else "")
     p = abs(paisa)
-    if compact:
-        r = p / PAISA_PER_RUPEE
-        if r >= 1_000_000:
-            body = f"{r / 1_000_000:.1f}M".replace(".0M", "M")
-        elif r >= 1_000:
-            body = f"{r / 1_000:.0f}k" if r >= 10_000 else f"{r / 1_000:.1f}k".replace(".0k", "k")
-        else:
-            body = f"{r:.0f}"
-        return f"{sign}Rs {body}"
     whole, frac = divmod(p, PAISA_PER_RUPEE)
     body = f"{whole:,}" + (f".{frac:02d}" if frac else "")
     return f"{sign}Rs {body}"

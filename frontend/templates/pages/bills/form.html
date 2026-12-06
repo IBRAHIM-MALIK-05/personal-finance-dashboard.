@@ -21,8 +21,9 @@
     {{ m.field('tolerance_pct', 'Can vary by up to (%)', values, errors, hint='0 for fixed bills, about 50 for electricity or gas', attrs='inputmode="numeric"') }}
   </div>
   <div class="row-fields">
-    <div class="field"><label for="f-cadence">How often</label>
-      <select id="f-cadence" name="cadence">{% for c in ['weekly', 'monthly', 'quarterly', 'yearly'] %}<option value="{{ c }}" {% if values.get('cadence') == c %}selected{% endif %}>{{ c|capitalize }}</option>{% endfor %}</select></div>
+    <div class="field {% if errors.get('cadence') %}has-error{% endif %}"><label for="f-cadence">How often</label>
+      {% if errors.get('cadence') %}<p class="error-text" id="f-cadence-e" role="alert">{{ errors['cadence'] }}</p>{% endif %}
+      <select id="f-cadence" name="cadence" {% if errors.get('cadence') %}aria-invalid="true" aria-describedby="f-cadence-e"{% endif %}>{% for c in ['weekly', 'monthly', 'quarterly', 'yearly'] %}<option value="{{ c }}" {% if values.get('cadence') == c %}selected{% endif %}>{{ c|capitalize }}</option>{% endfor %}</select></div>
     {{ m.field('anchor_date', 'First (or any) due date', values, errors, type='date', hint='Later dates are worked out from this. A bill on the 31st falls on the last day of shorter months.', required=True) }}
   </div>
   {{ m.category_select('category_id', values.get('category_id'), errors=errors) }}

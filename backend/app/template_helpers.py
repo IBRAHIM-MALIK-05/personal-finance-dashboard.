@@ -47,10 +47,8 @@ def register_template_helpers(app: Flask) -> None:
         return {
             "actor": g.get("actor"),
             "prefs": g.get("prefs"),
-            "workspaces": g.get("workspaces", []),
             "storage_off": g.get("storage_off", False),
             "csrf_field": lambda: Markup(f'<input type="hidden" name="_csrf" value="{session.get("csrf", "")}">'),
-            "csrf_token": session.get("csrf", ""),
             "CATEGORIES": CATEGORIES,
             "KIND_LABELS": KIND_LABELS,
             "db_description": current_app.extensions["db"].description,

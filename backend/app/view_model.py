@@ -73,7 +73,7 @@ def attention(v: View, actor: S.Actor) -> list[dict]:
     for o in [o for o in v.upcoming if o.status == "overdue"][:2]:
         items.append(item("warn", f"{o.bill.name} was due on {human(o.due)} and has not appeared yet.",
                           url_for("bills.index")))
-    if v.suggested:
+    if v.suggested and actor.can("edit"):
         items.append(item("info", f"{len(v.suggested)} payment(s) look like bills. "
                                   "Confirm them so the forecast is accurate.", url_for("bills.index") + "#suggested"))
     if v.uncategorised and actor.can("view_details"):

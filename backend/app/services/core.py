@@ -24,10 +24,9 @@ class NotFound(Exception):
 
 
 class ValidationFailed(Exception):
-    def __init__(self, errors: dict[str, str], values: dict | None = None):
+    def __init__(self, errors: dict[str, str]):
         super().__init__("; ".join(errors.values()))
         self.errors = errors
-        self.values = values or {}
 
 
 class EditConflict(Exception):
@@ -82,8 +81,6 @@ class Actor:
         return ROLE_LABELS[self.role]
 
     def can(self, action: str) -> bool:
-        if action == "view":
-            return True
         if action == "view_details":
             return self.access == "edit" or self.scope == "full"
         if action in ("edit", "import", "undo"):

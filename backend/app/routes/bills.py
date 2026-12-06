@@ -8,6 +8,7 @@ from flask import Blueprint, flash, g, redirect, render_template, request, url_f
 from .. import services as S
 from ..context import get_db, today
 from ..engine.categories import normalise_payee
+from ..engine.money import format_rupees_input
 from ..engine.recurring import monthly_equivalent, next_due
 from ..view_model import build_view
 
@@ -34,8 +35,7 @@ def _form_defaults(b: dict | None = None) -> dict:
     if b is None:
         return {"cadence": "monthly", "direction": "out", "tolerance_pct": "10",
                 "anchor_date": today().isoformat(), "category_id": "utilities"}
-    # Paisa -> rupees without dropping the decimals (9999 -> "99.99", 9950 -> "99.5", 9900 -> "99").
-    amount = f"{abs(b['amount']) / 100:.2f}".rstrip("0").rstrip(".")
+    amount = format_rupees_input(abs(b["amount"]))
     return {"name": b["name"], "payee": b["payee"], "amount": amount,
             "direction": "in" if b["amount"] > 0 else "out", "cadence": b["cadence"],
             "anchor_date": b["anchor_date"].isoformat(), "category_id": b["category_id"],
@@ -69,7 +69,9 @@ def edit(bill_id: int):
             flash("Recurring item updated.", "success")
             return redirect(url_for("bills.index"))
         except S.ValidationFailed as e:
-            errors, values = e.errors, {**request.form.to_dict(), "version": bill["version"]}
+            submitted_ver = request.form.get("version", type=int)
+            errors, values = e.errors, {**request.form.to_dict(),
+                                      "version": submitted_ver if submitted_ver is not None else bill["version"]}
     return render_template("pages/bills/form.html", errors=errors, values=values, mode="edit", bill_id=bill_id), \
         (400 if errors else 200)
 

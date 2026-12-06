@@ -16,7 +16,7 @@ from .dates import human
 from .money import format_pkr
 
 Kind = Literal["actual", "forecast", "mixed", "plan"]
-Unit = Literal["pkr", "percent", "date", "count", "days", "text"]
+Unit = Literal["pkr", "date", "text"]
 
 KIND_LABELS = {
     "actual": "Actual",
@@ -48,24 +48,14 @@ class Explained:
     def display(self) -> str:
         return fmt(self.value, self.unit)
 
-    @property
-    def kind_label(self) -> str:
-        return KIND_LABELS[self.kind]
-
 
 def fmt(value, unit: Unit) -> str:
     if value is None:
         return "—"
     if unit == "pkr":
         return format_pkr(int(value))
-    if unit == "percent":
-        return f"{value:.0f}%"
     if unit == "date":
         return human(value)
-    if unit == "days":
-        return f"{value} day" + ("" if value == 1 else "s")
-    if unit == "count":
-        return f"{value:,}"
     return str(value)
 
 

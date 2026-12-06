@@ -33,41 +33,54 @@ def _x_span(fc: Forecast) -> tuple[date, date]:
     return first, last
 
 
-def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str = "cf",
-                 compact: bool = False, title: str = "Balance: actual and forecast") -> str:
+def _scales(fc: Forecast, compare: Forecast | None, compact: bool):
+    """Shared geometry and domains for SVG rendering and the keyboard reader."""
     h = 220 if compact else H
     iw, ih = W - M["l"] - M["r"], h - M["t"] - M["b"]
+    hist, pts = fc.history, fc.points
+    first, last = _x_span(fc)
+    x = LinearScale(0, max((last - first).days, 1), 0, iw)
+    values = [b for _, b in hist] + [p.best for p in pts] + [p.worst for p in pts] + [0]
+    if compare:
+        values += [p.base for p in compare.points]
+    v_min, v_max = min(values), max(values)
+    if v_min == 0 and v_max == 0:
+        lo, hi, ticks = nice_domain(0, 10_000, 4 if compact else 5)
+    else:
+        lo, hi, ticks = nice_domain(v_min, v_max, 4 if compact else 5)
+    y = LinearScale(lo, hi, ih, 0)
+    return h, iw, ih, first, last, x, y, ticks
 
+
+def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str = "cf",
+                 compact: bool = False, title: str = "Balance: actual and forecast") -> str:
     hist = fc.history
     pts = fc.points
     days = [d for d, _ in hist] + [p.day for p in pts]
     if not days:
         return ""
-    first, last = _x_span(fc)
-    x = LinearScale(0, max((last - first).days, 1), 0, iw)
+    h, iw, ih, first, last, x, y, ticks = _scales(fc, compare, compact)
 
     def X(d: date) -> float:
         return x((d - first).days)
 
-    values = [b for _, b in hist] + [p.best for p in pts] + [p.worst for p in pts] + [0]
-    if compare:
-        values += [p.base for p in compare.points]
-    lo, hi, ticks = nice_domain(min(values), max(values), 4 if compact else 5)
-    y = LinearScale(lo, hi, ih, 0)
-
+    cid = esc(chart_id)
     out: list[str] = []
-    desc = (
-        f"Balance today {fc.balance_now.display}. Forecast {fc.closing.display} on {human(fc.end)} "
-        f"(likely {format_pkr(pts[-1].worst)} to {format_pkr(pts[-1].best)}). "
-        f"Lowest forecast {fc.lowest.display} on {human(fc.lowest_point.day)}."
-    )
+    if pts:
+        desc = (
+            f"Balance today {fc.balance_now.display}. Forecast {fc.closing.display} on {human(fc.end)} "
+            f"(likely {format_pkr(pts[-1].worst)} to {format_pkr(pts[-1].best)}). "
+            f"Lowest forecast {fc.lowest.display} on {human(fc.lowest_point.day)}."
+        )
+    else:
+        desc = f"Balance today {fc.balance_now.display}."
     out.append(
         f'<svg class="chart cashflow" viewBox="0 0 {W} {h}" role="img" '
-        f'aria-labelledby="{chart_id}-t {chart_id}-d" preserveAspectRatio="xMidYMid meet">'
-        f'<title id="{chart_id}-t">{esc(title)}</title><desc id="{chart_id}-d">{esc(desc)}</desc>'
-        f'<defs><pattern id="{chart_id}-hatch" width="6" height="6" patternUnits="userSpaceOnUse" '
+        f'aria-labelledby="{cid}-t {cid}-d" preserveAspectRatio="xMidYMid meet">'
+        f'<title id="{cid}-t">{esc(title)}</title><desc id="{cid}-d">{esc(desc)}</desc>'
+        f'<defs><pattern id="{cid}-hatch" width="6" height="6" patternUnits="userSpaceOnUse" '
         f'patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="hatch-line"/></pattern>'
-        f'<clipPath id="{chart_id}-reveal"><rect class="reveal" x="{X(fc.as_of):.1f}" y="-5" '
+        f'<clipPath id="{cid}-reveal"><rect class="reveal" x="{X(fc.as_of):.1f}" y="-5" '
         f'width="{iw - X(fc.as_of) + 5:.1f}" height="{ih + 10}"/></clipPath></defs>'
     )
     out.append(f'<g transform="translate({M["l"]},{M["t"]})">')
@@ -88,17 +101,18 @@ def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str
         d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
 
     # band (best..worst), forecast line, actual line
-    top = [(X(fc.as_of), y(fc.balance_now.value))] + [(X(p.day), y(p.best)) for p in pts]
-    bottom = [(X(fc.as_of), y(fc.balance_now.value))] + [(X(p.day), y(p.worst)) for p in pts]
-    out.append(f'<g clip-path="url(#{chart_id}-reveal)">')
-    out.append(f'<path class="band" d="{area(top, bottom)}"/>')
-    out.append(f'<path class="band-hatch" d="{area(top, bottom)}" fill="url(#{chart_id}-hatch)"/>')
-    base_line = [(X(fc.as_of), y(fc.balance_now.value))] + [(X(p.day), y(p.base)) for p in pts]
-    out.append(f'<path class="forecast" d="{path(base_line)}"/>')
-    if compare:
-        cmp_line = [(X(fc.as_of), y(compare.balance_now.value))] + [(X(p.day), y(p.base)) for p in compare.points]
-        out.append(f'<path class="scenario" d="{path(cmp_line)}"/>')
-    out.append("</g>")
+    if pts:
+        top = [(X(fc.as_of), y(fc.balance_now.value))] + [(X(p.day), y(p.best)) for p in pts]
+        bottom = [(X(fc.as_of), y(fc.balance_now.value))] + [(X(p.day), y(p.worst)) for p in pts]
+        out.append(f'<g clip-path="url(#{cid}-reveal)">')
+        out.append(f'<path class="band" d="{area(top, bottom)}"/>')
+        out.append(f'<path class="band-hatch" d="{area(top, bottom)}" fill="url(#{cid}-hatch)"/>')
+        base_line = [(X(fc.as_of), y(fc.balance_now.value))] + [(X(p.day), y(p.base)) for p in pts]
+        out.append(f'<path class="forecast" d="{path(base_line)}"/>')
+        if compare and compare.points:
+            cmp_line = [(X(fc.as_of), y(compare.balance_now.value))] + [(X(p.day), y(p.base)) for p in compare.points]
+            out.append(f'<path class="scenario" d="{path(cmp_line)}"/>')
+        out.append("</g>")
     out.append(f'<path class="actual" d="{path([(X(dd), y(b)) for dd, b in hist])}"/>')
 
     # events (bills/income) as small markers on the forecast line
@@ -118,8 +132,10 @@ def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str
 
     # direct labels at the right edge (instead of a colour-only legend)
     end_x = iw + 6
-    labels = [(y(pts[-1].base), f"Forecast {compact_pkr(pts[-1].base)}", "lbl-forecast")]
-    if compare:
+    labels: list[tuple[float, str, str]] = []
+    if pts:
+        labels.append((y(pts[-1].base), f"Forecast {compact_pkr(pts[-1].base)}", "lbl-forecast"))
+    if compare and compare.points:
         labels.append((y(compare.points[-1].base), f"What-if {compact_pkr(compare.points[-1].base)}", "lbl-scenario"))
     labels.sort()
     last_y = -100.0
@@ -128,8 +144,8 @@ def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str
         out.append(f'<text class="end-label {cls}" x="{end_x}" y="{ly + 4:.1f}">{esc(text)}</text>')
         last_y = ly
 
-    # keyboard / pointer cursor (moved by static/js/app.js)
-    out.append(f'<g class="cursor" id="{chart_id}-cursor" visibility="hidden">'
+    # keyboard / pointer cursor (moved by static/js/chart-reader.js)
+    out.append(f'<g class="cursor" id="{cid}-cursor" visibility="hidden">'
                f'<line x1="0" x2="0" y1="0" y2="{ih}"/><circle r="5" cx="0" cy="0"/></g>')
     out.append(f'<rect class="hit" x="0" y="0" width="{iw}" height="{ih}"/>')
     out.append("</g></svg>")
@@ -138,16 +154,8 @@ def cashflow_svg(fc: Forecast, *, compare: Forecast | None = None, chart_id: str
 
 def chart_points_json(fc: Forecast, compare: Forecast | None = None, *, compact: bool = False) -> str:
     """Data the keyboard reader needs: plot x/y per day and a spoken label."""
-    h = 220 if compact else H
-    iw, ih = W - M["l"] - M["r"], h - M["t"] - M["b"]
+    _, _, _, first, _, x, y, _ = _scales(fc, compare, compact)
     hist, pts = fc.history, fc.points
-    first, last = _x_span(fc)
-    x = LinearScale(0, max((last - first).days, 1), 0, iw)
-    values = [b for _, b in hist] + [p.best for p in pts] + [p.worst for p in pts] + [0]
-    if compare:
-        values += [p.base for p in compare.points]
-    lo, hi, _ = nice_domain(min(values), max(values), 4 if compact else 5)
-    y = LinearScale(lo, hi, ih, 0)
     cmp = {p.day: p for p in compare.points} if compare else {}
     data = []
     for d, b in hist:
@@ -166,4 +174,5 @@ def chart_points_json(fc: Forecast, compare: Forecast | None = None, *, compact:
                      "r": f"{format_pkr(p.worst)} to {format_pkr(p.best)}",
                      "w": format_pkr(cmp[p.day].base) if p.day in cmp else None,
                      "e": [f"{e.label} {format_pkr(e.amount, signed=True)}" for e in p.events]})
-    return json.dumps({"ml": M["l"], "mt": M["t"], "points": data})
+    return (json.dumps({"ml": M["l"], "mt": M["t"], "points": data})
+            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))

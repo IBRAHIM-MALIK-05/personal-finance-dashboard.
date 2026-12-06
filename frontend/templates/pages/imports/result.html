@@ -26,7 +26,11 @@
         <button class="secondary" type="submit">Restore the removed transactions</button></form>
       {% endif %}
     {% endif %}
-    <a class="button ghost" href="{{ url_for('imports.start') }}">Back to import</a>
+    {% if actor.can('import') %}
+      <a class="button ghost" href="{{ url_for('imports.start') }}">Back to import</a>
+    {% else %}
+      <a class="button ghost" href="{{ url_for('transactions.index') }}">Back to transactions</a>
+    {% endif %}
   </div>
 </section>
 {% if b.summary.skipped_rows %}

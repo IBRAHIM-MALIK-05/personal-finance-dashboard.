@@ -6,7 +6,7 @@ calculation unit-testable with hand-built data.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
@@ -77,9 +77,3 @@ class Adjustment:
     on: date | None = None           # one_off date or add_recurring start
     cadence: Cadence = "monthly"
     label: str = ""
-
-
-@dataclass
-class Scenario:
-    name: str
-    adjustments: list[Adjustment] = field(default_factory=list)

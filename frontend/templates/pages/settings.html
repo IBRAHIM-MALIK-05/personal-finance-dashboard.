@@ -114,7 +114,7 @@
 {% if actor.can('edit') %}
 {#- Testing tools, kept out of the way: open by default only while the simulation is on. -#}
 <details class="card settings-section testing" id="storage" {% if storage_off %}open{% endif %}>
-  <summary><h2>{{ ic.icon('database', 18) }}Testing &amp; error recovery</h2>
+  <summary><span class="summary-heading">{{ ic.icon('database', 18) }}Testing &amp; error recovery</span>
     <span class="muted small">Storage: {{ db_description }}</span></summary>
   <form method="post" action="{{ url_for('settings.storage') }}">
     {{ csrf_field() }}

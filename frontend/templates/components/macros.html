@@ -3,10 +3,9 @@
 
 {#- Page title, subtitle and action buttons.
     {% call m.page_header('Budgets', 'Subtitle') %}<a class="button" ...>Add</a>{% endcall %} -#}
-{% macro page_header(title, subtitle=None, eyebrow=None) -%}
+{% macro page_header(title, subtitle=None) -%}
 <header class="page-header">
   <div>
-    {% if eyebrow %}<p class="eyebrow">{{ eyebrow }}</p>{% endif %}
     <h1>{{ title }}</h1>
     {% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
   </div>
@@ -20,8 +19,8 @@
 {%- endmacro %}
 
 {#- "How is this worked out?": formula, inputs and assumptions behind a number -#}
-{% macro explain(e, force_open=False, title=None) -%}
-<details class="explain" {% if force_open or prefs.lens == 'detailed' %}open{% endif %}>
+{% macro explain(e, title=None) -%}
+<details class="explain" {% if prefs.lens == 'detailed' %}open{% endif %}>
   <summary>{{ ic.icon('chevron', 16, 2.2) }}{% if title %}{{ title }}{% else %}How is this worked out?<span class="sr-only"> ({{ e.label }})</span>{% endif %}</summary>
   <div class="explain-body">
     <p class="formula"><span class="muted">Formula:</span> {{ e.formula }}</p>
@@ -71,7 +70,7 @@
 </div>
 {%- endmacro %}
 
-{% macro category_select(name, selected, include_auto=False, id=None, label='Category', errors={}, only_expense=False) -%}
+{% macro category_select(name, selected, include_auto=False, id=None, label='Category', errors={}) -%}
 {% set fid = id or ('f-' ~ name) %}
 <div class="field {% if errors.get(name) %}has-error{% endif %}">
   <label for="{{ fid }}">{{ label }}</label>
@@ -79,13 +78,11 @@
   <select id="{{ fid }}" name="{{ name }}" {% if errors.get(name) %}aria-invalid="true" aria-describedby="{{ fid }}-err"{% endif %}>
     {% if include_auto %}<option value="auto" {% if selected in ('auto', '', None) %}selected{% endif %}>Choose automatically (rules)</option>{% endif %}
     {% for group, title in [('expense', 'Spending'), ('income', 'Income'), ('transfer', 'Transfers')] %}
-    {% if not only_expense or group == 'expense' %}
     <optgroup label="{{ title }}">
       {% for c in CATEGORIES.values() if c.group == group %}
       <option value="{{ c.id }}" {% if selected == c.id %}selected{% endif %}>{{ c.id|cat }}</option>
       {% endfor %}
     </optgroup>
-    {% endif %}
     {% endfor %}
   </select>
 </div>
@@ -117,7 +114,7 @@
 {%- endmacro %}
 
 {% macro flash(kind, text) -%}
-{% set icons = {'success': 'check', 'error': 'alert', 'info': 'info', 'warn': 'alert'} %}
+{% set icons = {'success': 'check', 'error': 'alert', 'info': 'info'} %}
 <div class="flash flash-{{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">
   {{ ic.icon(icons.get(kind, 'info'), 18) }}
   <p>{% if kind == 'error' %}<span class="sr-only">Error: </span>{% endif %}{{ text }}{% if caller is defined %} {{ caller() }}{% endif %}</p>
@@ -145,7 +142,7 @@
     {% if compare %}<li><svg width="28" height="10" aria-hidden="true"><line class="scenario" x1="0" y1="5" x2="28" y2="5"/></svg> What-if (dotted)</li>{% endif %}
   </ul>
   <div class="chart-wrap" tabindex="0" role="group"
-       aria-label="{{ caption }}. Press the left and right arrow keys to read values day by day, Home and End to jump."
+       aria-label="{{ caption }}. Press Left and Right arrow keys to read day by day, Page Up and Page Down for a week, Home and End to jump, Escape to close."
   >{{ svg|safe }}</div>
   <p class="chart-readout" id="{{ chart_id }}-readout" aria-live="polite">Focus the chart and use the arrow keys, or point at it, to read exact values.</p>
   <figcaption class="chart-caption">{{ caption }}. The vertical axis starts at zero or below so changes are not exaggerated. Amounts in Pakistani rupees.</figcaption>

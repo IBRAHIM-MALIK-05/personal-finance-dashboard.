@@ -35,7 +35,6 @@ STUDENT_WS, HOUSEHOLD_WS = 1, 2
 
 @dataclass
 class SeedData:
-    as_of: date
     workspaces: list[dict] = field(default_factory=list)
     memberships: list[dict] = field(default_factory=list)
     grants: list[dict] = field(default_factory=list)
@@ -57,7 +56,7 @@ class _Gen:
         self.r = random.Random(seed)
         self.as_of = as_of
         self.start = month_start(add_months(as_of, -6))
-        self.data = SeedData(as_of)
+        self.data = SeedData()
         self.bill_id = 0
         self.rules = [Rule(None, p, c, 0, "system") for p, c in SYSTEM_RULES]
         self.owner = {STUDENT_WS: AYESHA, HOUSEHOLD_WS: BILAL}  # who "entered" the demo transactions
@@ -81,10 +80,9 @@ class _Gen:
 
     def bill(self, ws: int, name: str, payee: str, category: str, amount: int, cadence: str,
              day: int, tolerance: int = 10, vary: tuple[float, float] | None = None,
-             kind: str = "normal", anchor_month_offset: int = 0) -> None:
+             kind: str = "normal") -> None:
         self.bill_id += 1
-        first = add_months(self.start, anchor_month_offset)
-        anchor = first.replace(day=day)
+        anchor = self.start.replace(day=day)
         b = {"id": self.bill_id, "workspace_id": ws, "name": name, "payee": payee,
              "category_id": category, "amount": amount, "cadence": cadence,
              "anchor_date": anchor, "tolerance_pct": tolerance, "active": True}
@@ -101,12 +99,12 @@ class _Gen:
                      recurring_id=self.bill_id, occ=due)
 
     def repeat(self, ws: int, per_week: float, lo: float, hi: float, payee: str, desc: str = "",
-               income: bool = False, category: str | None = None) -> None:
+               income: bool = False) -> None:
         d = self.start
         while d <= self.as_of:
             if self.r.random() < per_week / 7:
                 a = self.amount(lo, hi)
-                self.txn(ws, d, a if income else -a, payee, desc or payee, category=category)
+                self.txn(ws, d, a if income else -a, payee, desc or payee)
             d += timedelta(days=1)
 
     # -- workspaces --

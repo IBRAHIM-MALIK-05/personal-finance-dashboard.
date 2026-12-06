@@ -1,7 +1,6 @@
 """Keep an existing database up to date when the app starts.
 
-1. ``upgrade_v1``        converts a schema-1 database (text ids such as 'ayesha') to schema 2,
-   keeping all data; ``check_version`` then refuses any schema it can't convert.
+1. ``check_version``     refuses any schema version the app cannot handle.
 2. ``upgrade_schema``    adds missing tables and optional columns, never touching existing data.
    A new column must be optional (NULL) or have a server default; anything else needs a
    new ``SCHEMA_VERSION`` and is reported instead of guessed.
@@ -18,7 +17,6 @@ from ..config import SQL_DIR
 from .connection import Database
 from ..engine.categories import SYSTEM_RULES
 from .tables import SCHEMA_VERSION, meta, metadata, rules, workspaces
-from .upgrade_v1 import needs_upgrade, upgrade_v1_to_v2
 
 ADMIN_SQL = SQL_DIR / "account_admin.sql"
 
@@ -124,9 +122,8 @@ def sync_system_rules(db: Database) -> int:
 
 def migrate(db: Database) -> list[str]:
     """Everything an existing database needs at start-up.  Returns what changed."""
-    changes = upgrade_v1_to_v2(db) if needs_upgrade(db) else []
     check_version(db)
-    changes += [f"added {c}" for c in upgrade_schema(db)]
+    changes = [f"added {c}" for c in upgrade_schema(db)]
     added = sync_system_rules(db)
     if added:
         changes.append(f"added {added} new built-in categorisation rule(s) to existing budgets")

@@ -70,7 +70,7 @@ class Rule:
     source: Literal["system", "user"] = "system"
 
 
-_PUNCT = re.compile(r"[^a-z0-9 ]+")
+_PUNCT = re.compile(r"(?:[^\w ]|_)+")
 _NOISE = re.compile(r"\b(pvt|ltd|limited|pk|pos|ref|txn|no)\b")
 
 

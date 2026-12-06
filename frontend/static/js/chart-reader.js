@@ -37,14 +37,14 @@
 
     // Start at the "as of" boundary: the last actual point.
     var index = 0;
-    points.forEach(function (p, i) { if (p.k ? p.k === "Actual" : p.t.indexOf("Actual") !== -1) index = i; });
+    points.forEach(function (p, i) { if (p.k === "Actual") index = i; });
 
     function fillTip(p) {
       tip.textContent = "";
       tip.appendChild(el("p", "tip-date", p.d || ""));
       var main = el("p", "tip-value");
       main.appendChild(el("span", "tip-kind tip-" + (p.k || "").toLowerCase(), p.k || ""));
-      main.appendChild(el("strong", "", p.v || p.t));
+      main.appendChild(el("strong", "", p.v));
       tip.appendChild(main);
       if (p.r) tip.appendChild(el("p", "tip-row", "Likely " + p.r));
       if (p.w) tip.appendChild(el("p", "tip-row", "What-if " + p.w));
@@ -81,7 +81,10 @@
       placeTip(p);
     }
 
-    function hideTip() { tip.hidden = true; }
+    function hideTip() {
+      tip.hidden = true;
+      cursor.setAttribute("visibility", "hidden");
+    }
 
     var STEPS = {
       ArrowRight: 1,
@@ -109,7 +112,9 @@
       pt.x = ev.clientX;
       pt.y = ev.clientY;
       // screen -> SVG user space (inverse of the current transformation matrix), minus the plot margin
-      var x = pt.matrixTransform(ctm.inverse()).x - data.ml;
+      var inv;
+      try { inv = ctm.inverse(); } catch (e) { return; }
+      var x = pt.matrixTransform(inv).x - data.ml;
       var best = 0, bestDistance = Infinity;
       points.forEach(function (p, i) {
         var d = Math.abs(p.x - x);

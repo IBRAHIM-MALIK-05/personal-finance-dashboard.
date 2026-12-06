@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from urllib.parse import urlsplit
 
 from flask import g, request
 
@@ -11,9 +12,23 @@ from ..engine.dates import add_months
 
 def safe_next(url: str | None, default: str) -> str:
     """Only follow same-site relative redirects (no open redirect)."""
-    if url and url.startswith("/") and not url.startswith("//"):
+    if url and url.startswith("/") and not url.startswith("//") and "\\" not in url:
         return url
     return default
+
+
+def safe_referrer(referrer: str | None, host_url: str, default: str) -> str:
+    """Return a safe relative path+query only if referrer shares scheme and netloc with host_url."""
+    if not referrer:
+        return default
+    ref, host = urlsplit(referrer), urlsplit(host_url)
+    if ref.scheme and ref.netloc:
+        if (ref.scheme, ref.netloc) != (host.scheme, host.netloc):
+            return default
+        path = ref.path or "/"
+        target = f"{path}?{ref.query}" if ref.query else path
+        return safe_next(target, default)
+    return safe_next(referrer, default)
 
 
 def horizon() -> int:

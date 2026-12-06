@@ -10,7 +10,7 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.engine import Connection
 
 from ..database import Database, tables as T
-from ..engine.categories import CATEGORIES
+from ..engine.categories import BUDGETABLE_IDS, CATEGORIES
 from ..engine.dates import DateParseError, parse_flexible
 from ..engine.models import Adjustment
 from ..engine.money import format_pkr
@@ -20,11 +20,11 @@ from .core import Actor, NotFound, ValidationFailed, audit, now, require, versio
 
 def set_budget(db: Database, actor: Actor, category_id: str, limit_text: str, version: int | None) -> None:
     require(actor, "edit")
-    if category_id not in CATEGORIES or CATEGORIES[category_id].group != "expense":
+    if category_id not in BUDGETABLE_IDS:
         raise ValidationFailed({"category_id": "Choose a spending category."})
     limit, err = validate_money_field(limit_text, "Monthly limit")
     if err:
-        raise ValidationFailed({"monthly_limit": err}, {"monthly_limit": limit_text, "category_id": category_id})
+        raise ValidationFailed({"monthly_limit": err})
     with db.write() as conn:
         cur = conn.execute(select(T.budgets).where(
             T.budgets.c.workspace_id == actor.workspace_id, T.budgets.c.category_id == category_id)).first()
@@ -45,9 +45,10 @@ def delete_budget(db: Database, actor: Actor, category_id: str) -> None:
     if category_id not in CATEGORIES:
         raise ValidationFailed({"category_id": "That budget category does not exist."})
     with db.write() as conn:
-        conn.execute(delete(T.budgets).where(T.budgets.c.workspace_id == actor.workspace_id,
-                                             T.budgets.c.category_id == category_id))
-        audit(conn, actor, "budget.delete", f"Removed {CATEGORIES[category_id].name} budget")
+        res = conn.execute(delete(T.budgets).where(T.budgets.c.workspace_id == actor.workspace_id,
+                                                   T.budgets.c.category_id == category_id))
+        if res.rowcount > 0:
+            audit(conn, actor, "budget.delete", f"Removed {CATEGORIES[category_id].name} budget")
 
 
 def add_goal(db: Database, actor: Actor, form: dict, today: date) -> None:
@@ -70,7 +71,7 @@ def add_goal(db: Database, actor: Actor, form: dict, today: date) -> None:
         errors["deadline"] = str(exc)
         deadline = None
     if errors:
-        raise ValidationFailed(errors, form)
+        raise ValidationFailed(errors)
     with db.write() as conn:
         conn.execute(insert(T.goals).values(workspace_id=actor.workspace_id, name=name, target=target,
                                             deadline=deadline, monthly_plan=plan, created_on=today, version=1))
@@ -81,7 +82,7 @@ def contribute(db: Database, actor: Actor, goal_id: int, form: dict, today: date
     require(actor, "edit")
     amount, err = validate_money_field(form.get("amount"), "Amount")
     if err:
-        raise ValidationFailed({"amount": err}, form)
+        raise ValidationFailed({"amount": err})
     with db.write() as conn:
         g = conn.execute(select(T.goals).where(T.goals.c.id == goal_id,
                                                T.goals.c.workspace_id == actor.workspace_id)).first()
@@ -155,7 +156,8 @@ def save_scenario(db: Database, actor: Actor, name: str, adjs: list[Adjustment])
 def delete_scenario(db: Database, actor: Actor, scenario_id: int) -> None:
     require(actor, "edit")
     with db.write() as conn:
-        conn.execute(delete(T.scenarios).where(T.scenarios.c.id == scenario_id,
-                                               T.scenarios.c.workspace_id == actor.workspace_id))
-        audit(conn, actor, "scenario.delete", f"Deleted what-if #{scenario_id}")
+        res = conn.execute(delete(T.scenarios).where(T.scenarios.c.id == scenario_id,
+                                                     T.scenarios.c.workspace_id == actor.workspace_id))
+        if res.rowcount > 0:
+            audit(conn, actor, "scenario.delete", f"Deleted what-if #{scenario_id}")
 

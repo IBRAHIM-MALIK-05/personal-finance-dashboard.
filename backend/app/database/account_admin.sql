@@ -24,9 +24,6 @@ WHERE p.is_deleted = 1 AND p.is_demo = 0;
 
 DELIMITER $$
 
--- Older versions had a helper procedure; purge_account does its job now.
-DROP PROCEDURE IF EXISTS purge_account_rows $$
-
 DROP PROCEDURE IF EXISTS restore_account $$
 CREATE PROCEDURE restore_account(IN p_profile_id INT UNSIGNED)
 BEGIN
@@ -58,6 +55,9 @@ BEGIN
   DECLARE v_found INT DEFAULT 0;
   DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; DROP TEMPORARY TABLE IF EXISTS purge_ws; RESIGNAL; END;
 
+  DROP TEMPORARY TABLE IF EXISTS purge_ws;
+  CREATE TEMPORARY TABLE purge_ws (id INT UNSIGNED PRIMARY KEY);
+
   START TRANSACTION;
   SELECT COUNT(*) INTO v_found
     FROM profiles WHERE id = p_profile_id AND is_deleted = 1 AND is_demo = 0 FOR UPDATE;
@@ -65,9 +65,7 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Only soft-deleted accounts can be purged (see deleted_accounts).';
   END IF;
   -- Budgets owned by this account alone. Deleting them removes their transactions, bills, budgets,
-  -- goals and imports (ON DELETE CASCADE); the audit log has no foreign keys, so it is cleared here.
-  DROP TEMPORARY TABLE IF EXISTS purge_ws;
-  CREATE TEMPORARY TABLE purge_ws (id INT UNSIGNED PRIMARY KEY);
+  -- goals and imports (ON DELETE CASCADE); audit_log rows for this profile or its budgets are cleared too.
   INSERT INTO purge_ws
   SELECT m.workspace_id FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
    WHERE m.profile_id = p_profile_id AND w.is_demo = 0
@@ -76,8 +74,8 @@ BEGIN
   DELETE FROM audit_log WHERE profile_id = p_profile_id OR workspace_id IN (SELECT id FROM purge_ws);
   DELETE FROM workspaces WHERE id IN (SELECT id FROM purge_ws);
   DELETE FROM profiles WHERE id = p_profile_id;
-  DROP TEMPORARY TABLE purge_ws;
   COMMIT;
+  DROP TEMPORARY TABLE IF EXISTS purge_ws;
 END $$
 
 DROP PROCEDURE IF EXISTS purge_deleted_accounts $$
@@ -88,6 +86,7 @@ BEGIN
   DECLARE v_count INT DEFAULT 0;
   DECLARE cur CURSOR FOR SELECT id FROM purge_ids;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN DROP TEMPORARY TABLE IF EXISTS purge_ids; RESIGNAL; END;
 
   IF p_older_than_days IS NULL OR p_older_than_days < 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Give a number of days, 0 or more (0 = every soft-deleted account).';
@@ -106,7 +105,7 @@ BEGIN
     SET v_count = v_count + 1;
   END LOOP;
   CLOSE cur;
-  DROP TEMPORARY TABLE purge_ids;
+  DROP TEMPORARY TABLE IF EXISTS purge_ids;
   SELECT CONCAT('Permanently deleted ', v_count, ' soft-deleted account(s).') AS result;
 END $$
 

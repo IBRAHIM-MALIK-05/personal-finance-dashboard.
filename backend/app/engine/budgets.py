@@ -135,7 +135,7 @@ def variance_table(txns: list[Txn], as_of: date, months: int = 3) -> list[Varian
     rows: list[VarianceRow] = []
     for cid in EXPENSE_IDS:
         now = spend_in(txns, cid, start, as_of)
-        hist = [spend_in(txns, cid, s, e) for s, e in periods]
+        hist = [max(spend_in(txns, cid, s, e), 0) for s, e in periods]
         typical = int(statistics.median(hist)) if hist else 0
         if now == 0 and typical == 0:
             continue
@@ -150,7 +150,10 @@ def monthly_totals(txns: list[Txn], as_of: date, months: int = 6) -> list[dict]:
     out = []
     periods = [(month_start(as_of), as_of)] + previous_full_months(as_of, months - 1)
     for s, e in reversed(periods):
-        income = sum(t.amount for t in txns if s <= t.posted_on <= e and group_of(t.category_id) == "income")
+        income = sum(
+            t.amount for t in txns
+            if s <= t.posted_on <= e and group_of(t.category_id) == "income" and t.kind != "transfer"
+        )
         spending = -sum(
             t.amount for t in txns
             if s <= t.posted_on <= e and group_of(t.category_id) == "expense" and t.kind != "transfer"

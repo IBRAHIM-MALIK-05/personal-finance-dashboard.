@@ -33,7 +33,6 @@
   /* one accent: deep ledger green */
   --accent: #1f5a4a;          /* 7.6:1, links and primary buttons */
   --accent-hover: #17483b;
-  --accent-soft: #e4ede7;
   --accent-text: #fffdf8;
   --focus: #b4500f;
 
@@ -50,14 +49,11 @@
   --scenario: #3b6593;
   --band: rgba(168, 100, 0, 0.10);
   --hatch: rgba(168, 100, 0, 0.30);
-  --over-bg: rgba(163, 50, 42, 0.13);
 
   /* shape: one small radius, hairlines, no floating shadows */
   --radius-lg: 8px;
   --radius: 6px;
   --radius-sm: 4px;
-  --shadow-sm: none;
-  --shadow: none;
   --shadow-pop: 0 8px 24px rgba(29, 26, 21, .12), 0 1px 2px rgba(29, 26, 21, .08);  /* menus only */
 
   /* type */
@@ -79,11 +75,11 @@
     --bg: #161512; --surface: #1d1c18; --surface-2: #23211d; --surface-3: #2d2a25;
     --border: #35322c; --border-strong: #7d766a;
     --text: #ede8df; --text-2: #cdc6b9; --muted: #a39b8d;
-    --accent: #8fcfb3; --accent-hover: #b0dfca; --accent-soft: #1e2c26; --accent-text: #10201a; --focus: #f2a65a;
+    --accent: #8fcfb3; --accent-hover: #b0dfca; --accent-text: #10201a; --focus: #f2a65a;
     --ok: #93d29f; --ok-soft: #1c2a1f; --watch: #e8b664; --watch-soft: #2c2416;
     --over: #f08c80; --over-soft: #321d1a; --info: #9dbde0; --info-soft: #1b2430; --money-in: #93d29f;
     --actual: #8fcfb3; --forecast: #e8b664; --scenario: #9dbde0;
-    --band: rgba(232, 182, 100, .13); --hatch: rgba(232, 182, 100, .34); --over-bg: rgba(240, 140, 128, .17);
+    --band: rgba(232, 182, 100, .13); --hatch: rgba(232, 182, 100, .34);
     --shadow-pop: 0 8px 24px rgba(0, 0, 0, .5);
   --cat-0: #9aa8bb; --cat-1: #a3bf9e; --cat-2: #d9b56e; --cat-3: #d9957d;
   --cat-4: #b896b4; --cat-5: #8dbab6; --cat-6: #bdbd84; --cat-7: #d6a3a9;
@@ -94,11 +90,11 @@
   --bg: #161512; --surface: #1d1c18; --surface-2: #23211d; --surface-3: #2d2a25;
   --border: #35322c; --border-strong: #7d766a;
   --text: #ede8df; --text-2: #cdc6b9; --muted: #a39b8d;
-  --accent: #8fcfb3; --accent-hover: #b0dfca; --accent-soft: #1e2c26; --accent-text: #10201a; --focus: #f2a65a;
+  --accent: #8fcfb3; --accent-hover: #b0dfca; --accent-text: #10201a; --focus: #f2a65a;
   --ok: #93d29f; --ok-soft: #1c2a1f; --watch: #e8b664; --watch-soft: #2c2416;
   --over: #f08c80; --over-soft: #321d1a; --info: #9dbde0; --info-soft: #1b2430; --money-in: #93d29f;
   --actual: #8fcfb3; --forecast: #e8b664; --scenario: #9dbde0;
-  --band: rgba(232, 182, 100, .13); --hatch: rgba(232, 182, 100, .34); --over-bg: rgba(240, 140, 128, .17);
+  --band: rgba(232, 182, 100, .13); --hatch: rgba(232, 182, 100, .34);
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, .5);
   --cat-0: #9aa8bb; --cat-1: #a3bf9e; --cat-2: #d9b56e; --cat-3: #d9957d;
   --cat-4: #b896b4; --cat-5: #8dbab6; --cat-6: #bdbd84; --cat-7: #d6a3a9;
@@ -110,11 +106,11 @@
   --bg: #ffffff; --surface: #ffffff; --surface-2: #ffffff; --surface-3: #ffffff;
   --border: #000000; --border-strong: #000000;
   --text: #000000; --text-2: #000000; --muted: #000000;
-  --accent: #0000c8; --accent-hover: #000090; --accent-soft: #ffffff; --accent-text: #ffffff; --focus: #c80000;
+  --accent: #0000c8; --accent-hover: #000090; --accent-text: #ffffff; --focus: #c80000;
   --ok: #005a00; --ok-soft: #ffffff; --watch: #000000; --watch-soft: #ffffff;
   --over: #a00000; --over-soft: #ffffff; --info: #000000; --info-soft: #ffffff; --money-in: #005a00;
   --actual: #000000; --forecast: #000000; --scenario: #0000c8;
-  --band: rgba(0, 0, 0, .08); --hatch: rgba(0, 0, 0, .5); --over-bg: rgba(160, 0, 0, .15);
+  --band: rgba(0, 0, 0, .08); --hatch: rgba(0, 0, 0, .5);
   --shadow-pop: none;
   --cat-0: #000; --cat-1: #000; --cat-2: #000; --cat-3: #000;
   --cat-4: #000; --cat-5: #000; --cat-6: #000; --cat-7: #000;
@@ -183,11 +179,9 @@ main:focus { outline: none; }
 .small { font-size: .85rem; }
 .nowrap { white-space: nowrap; }
 .text-over { color: var(--over); font-weight: 600; }
-.self-end { align-self: end; }
 .m-0 { margin: 0; }
 .mt-0 { margin-top: 0; }
 .mt-1 { margin-top: .75rem; }
 .mt-2 { margin-top: 1rem; }
 .mb-0 { margin-bottom: 0; }
 .mb-1 { margin-bottom: .5rem; }
-.mb-2 { margin-bottom: 1rem; }

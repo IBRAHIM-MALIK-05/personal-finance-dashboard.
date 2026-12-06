@@ -51,6 +51,7 @@
   {% else %}
   <p>It was deleted by someone else, so your change could not be saved.</p>
   {% endif %}
-  <div class="actions"><a class="button" href="{{ request.referrer or url_for('dashboard.index') }}">Go back and reload</a></div>
+  <div class="actions"><a class="button" href="{{ back_url or url_for('dashboard.index') }}">Go back and reload</a></div>
 </section>
 {% endblock %}
+{% block solo %}{{ self.content() }}{% endblock %}

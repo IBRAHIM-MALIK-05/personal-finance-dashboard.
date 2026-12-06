@@ -57,10 +57,9 @@ button.icon-button { border: 0; background: none; cursor: pointer; font: inherit
   padding: .55rem 2.5rem; min-height: 56px;
   background: var(--bg); border-bottom: 1px solid var(--border);
 }
-.topbar-context { display: flex; align-items: baseline; gap: .6rem; min-width: 0; }
+.topbar-context { display: flex; align-items: center; gap: .6rem; min-width: 0; }
 .topbar-brand { display: none; }
 .workspace-name { font-weight: 600; }
-.topbar-context { align-items: center; }
 .topbar-tools { display: flex; align-items: center; gap: .6rem; margin-inline-start: auto; }
 
 /* ------------------------------------------------------------------- main */
@@ -75,13 +74,12 @@ main { width: 100%; max-width: 1200px; padding: 2rem 2.5rem 3.5rem; }
 
 /* Layout helpers (named so they never clash with the SVG chart's .grid lines) */
 .stack > * + * { margin-top: 1rem; }
-.cols-2, .cols-3, .cols-main { display: grid; gap: 1.5rem; margin-bottom: 1.5rem; align-items: start; }
+.cols-2, .cols-main { display: grid; gap: 1.5rem; margin-bottom: 1.5rem; align-items: start; }
 .cols-even { align-items: stretch; }
 .stack > :last-child { margin-bottom: 0; }
 .cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
-.cols-3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .cols-main { grid-template-columns: minmax(0, 1.85fr) minmax(280px, 1fr); align-items: start; }
-.cols-2 > .card, .cols-3 > .card, .cols-main > .card { margin-bottom: 0; }
+.cols-2 > .card, .cols-main > .card { margin-bottom: 0; }
 
 /* ------------------------------------------------------ bottom nav (phone) */
 .bottomnav { display: none; }

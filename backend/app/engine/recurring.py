@@ -84,10 +84,6 @@ class Occurrence:
     status: Literal["posted", "suggested", "overdue", "upcoming"]
     txn: Txn | None = None
 
-    @property
-    def amount(self) -> int:
-        return self.txn.amount if self.txn else self.bill.amount
-
 
 def match_occurrences(
     bills: list[RecurringBill], txns: list[Txn], start: date, end: date, as_of: date

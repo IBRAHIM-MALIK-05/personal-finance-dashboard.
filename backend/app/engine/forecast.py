@@ -44,7 +44,6 @@ class VariableAssumption:
     low: int        # monthly spending, positive paisa
     base: int
     high: int
-    months_used: int
     source: Literal["history", "partial", "user"] = "history"
 
 
@@ -93,7 +92,7 @@ def variable_assumptions(
             values = [max(v, 0) for v in values]
             items.append(
                 VariableAssumption(
-                    cat, min(values), int(statistics.median(values)), max(values), len(covered)
+                    cat, min(values), int(statistics.median(values)), max(values)
                 )
             )
     else:
@@ -106,16 +105,11 @@ def variable_assumptions(
                 partial[t.category_id] = partial.get(t.category_id, 0) - t.amount
         for cat, v in partial.items():
             monthly = max(0, round(v * DAYS_PER_MONTH / days))
-            items.append(VariableAssumption(cat, monthly, monthly, monthly, 0, "partial"))
+            items.append(VariableAssumption(cat, monthly, monthly, monthly, "partial"))
 
     if overrides and "__total__" in overrides:
         t = overrides["__total__"]
-        items = [VariableAssumption("uncategorised", t, t, t, 0, "user")]
-    elif overrides:
-        by_cat = {a.category_id: a for a in items}
-        for cat, monthly in overrides.items():
-            by_cat[cat] = VariableAssumption(cat, monthly, monthly, monthly, 0, "user")
-        items = list(by_cat.values())
+        items = [VariableAssumption("uncategorised", t, t, t, "user")]
 
     items.sort(key=lambda a: -a.base)
     return AssumptionSet(
@@ -134,7 +128,6 @@ class Event:
     label: str
     amount: int
     source: Literal["recurring", "overdue", "what-if"]
-    bill_id: int | None = None
 
 
 @dataclass
@@ -150,7 +143,6 @@ class Point:
 class Forecast:
     as_of: date
     end: date
-    horizon_days: int
     balance_now: Explained
     history: list[tuple[date, int]]
     points: list[Point]
@@ -167,6 +159,9 @@ class Forecast:
 
     @property
     def lowest_point(self) -> Point:
+        if not self.points:
+            v = self.balance_now.value
+            return Point(self.as_of, v, v, v)
         return min(self.points, key=lambda p: p.base)
 
 
@@ -221,16 +216,19 @@ def build_forecast(
             when = o.due if o.due > as_of else tomorrow
             events.append(Event(
                 when, f"{o.bill.name} (may already be paid on {human(o.txn.posted_on)}. Confirm on Bills)",
-                o.bill.amount, "recurring", o.bill.id,
+                o.bill.amount, "recurring",
             ))
         elif o.status == "upcoming" and o.due > as_of:
             # what-if recurring items have negative ids (see scenarios.apply)
             source = "what-if" if o.bill.id is not None and o.bill.id < 0 else "recurring"
-            events.append(Event(o.due, o.bill.name, o.bill.amount, source, o.bill.id))
+            events.append(Event(o.due, o.bill.name, o.bill.amount, source))
         elif o.status == "overdue":
-            events.append(
-                Event(tomorrow, f"{o.bill.name} (due {human(o.due)}, not seen yet)", o.bill.amount, "overdue", o.bill.id)
-            )
+            if o.bill.id is not None and o.bill.id < 0:
+                events.append(Event(tomorrow, o.bill.name, o.bill.amount, "what-if"))
+            else:
+                events.append(
+                    Event(tomorrow, f"{o.bill.name} (due {human(o.due)}, not seen yet)", o.bill.amount, "overdue")
+                )
     for e in extra_events or []:
         if as_of < e.day <= end:
             events.append(e)
@@ -350,7 +348,7 @@ def build_forecast(
         tuple(assumption_text[:1]),
     )
     return Forecast(
-        as_of, end, horizon_days, balance_now, history, points, events, closing,
+        as_of, end, balance_now, history, points, events, closing,
         closing_range, lowest, scheduled_in, scheduled_out, variable, assumption_text,
         assumptions, assumptions.limited,
     )

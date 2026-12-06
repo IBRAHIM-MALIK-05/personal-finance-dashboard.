@@ -75,12 +75,12 @@ def create_account(db: Database, form: dict, today: date) -> int:
         errors["confirm_password"] = "The two passwords don’t match."
     balance, opening_date = _starting_balance(form, today, errors)
     if errors:
-        raise ValidationFailed(errors, form)
+        raise ValidationFailed(errors)
 
     ts = now()
     with db.write() as conn:
         if conn.execute(select(T.profiles.c.id).where(T.profiles.c.email == email)).first():
-            raise ValidationFailed({"email": "An account with this email already exists. Log in instead."}, form)
+            raise ValidationFailed({"email": "An account with this email already exists. Log in instead."})
         profile_id = conn.execute(insert(T.profiles).values(
             display_name=name, role="owner", blurb="", email=email,
             password_hash=generate_password_hash(password), is_demo=False, created_at=ts)).inserted_primary_key[0]
@@ -97,8 +97,12 @@ def create_account(db: Database, form: dict, today: date) -> int:
 
 def authenticate(conn: Connection, email: str, password: str) -> int | None:
     """Return the profile id for a correct email + password, otherwise None."""
+    if not password or len(password) > 1024:
+        check_password_hash(_DUMMY_HASH, "x")
+        return None
     row = conn.execute(select(T.profiles.c.id, T.profiles.c.password_hash).where(
-        T.profiles.c.email == normalise_email(email), ~T.profiles.c.is_demo)).first()
+        T.profiles.c.email == normalise_email(email),
+        ~T.profiles.c.is_demo, ~T.profiles.c.is_deleted)).first()
     if row is None or not row.password_hash:
         check_password_hash(_DUMMY_HASH, password)
         return None
@@ -125,7 +129,7 @@ def update_budget_details(db: Database, actor: Actor, form: dict, today: date) -
         errors["name"] = "Give the budget a name."
     balance, opening_date = _starting_balance(form, today, errors)
     if errors:
-        raise ValidationFailed(errors, form)
+        raise ValidationFailed(errors)
     with db.write() as conn:
         conn.execute(update(T.workspaces).where(T.workspaces.c.id == actor.workspace_id).values(
             name=name, opening_balance=balance, opening_date=opening_date))
@@ -156,11 +160,16 @@ def delete_account(db: Database, actor: Actor, password: str, confirmation: str)
         # Read the email first: MySQL applies SET assignments left to right, so copying a column
         # and clearing it in one UPDATE would lose the value there (SQLite would not show the bug).
         email = conn.execute(select(T.profiles.c.email).where(T.profiles.c.id == actor.profile_id)).scalar()
-        done = conn.execute(update(T.profiles).where(T.profiles.c.id == actor.profile_id, ~T.profiles.c.is_deleted)
+        done = conn.execute(update(T.profiles).where(
+            T.profiles.c.id == actor.profile_id, ~T.profiles.c.is_deleted, ~T.profiles.c.is_demo)
                             .values(is_deleted=True, deleted_at=ts, deleted_email=email, email=None))
         if done.rowcount == 0:  # already deleted (e.g. a second tab): don't record it twice
             raise ValidationFailed({"confirm": "This account has already been deleted."})
-        owned = select(T.memberships.c.workspace_id).where(T.memberships.c.profile_id == actor.profile_id)
+        other_members = select(T.memberships.c.workspace_id).where(T.memberships.c.profile_id != actor.profile_id)
+        owned = select(T.memberships.c.workspace_id).where(
+            T.memberships.c.profile_id == actor.profile_id,
+            ~T.memberships.c.workspace_id.in_(other_members),
+        )
         conn.execute(update(T.workspaces).where(T.workspaces.c.id.in_(owned), ~T.workspaces.c.is_demo)
                      .values(is_deleted=True, deleted_at=ts))
         conn.execute(insert(T.deleted_accounts).values(
@@ -236,8 +245,8 @@ def demo_coach_id(conn: Connection) -> int | None:
         T.profiles.c.is_demo, T.profiles.c.role == "coach").order_by(T.profiles.c.id)).scalar()
 
 
-def current_grant(conn: Connection, workspace_id: int, coach_id: int | None = None) -> dict | None:
-    coach_id = coach_id or demo_coach_id(conn)
+def current_grant(conn: Connection, workspace_id: int) -> dict | None:
+    coach_id = demo_coach_id(conn)
     r = conn.execute(select(T.sharing_grants).where(
         T.sharing_grants.c.workspace_id == workspace_id, T.sharing_grants.c.coach_id == coach_id,
         T.sharing_grants.c.revoked_at.is_(None))).first()
@@ -266,9 +275,10 @@ def add_note(db: Database, actor: Actor, target: str, text: str) -> None:
     clean = sanitize_text(text, 600).value
     if not clean:
         raise ValidationFailed({"text": "Write a note first."})
+    clean_target = sanitize_text(target, 40).value or "general"
     with db.write() as conn:
         conn.execute(insert(T.coach_notes).values(workspace_id=actor.workspace_id, coach_id=actor.profile_id,
-                                                  target=sanitize_text(target, 40).value or "general",
+                                                  target=clean_target,
                                                   text=clean, created_at=now()))
-        audit(conn, actor, "note.add", f"Coach note on {target}")
+        audit(conn, actor, "note.add", f"Coach note on {clean_target}")
 

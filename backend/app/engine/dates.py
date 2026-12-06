@@ -25,10 +25,6 @@ MONTHS["sept"] = 9
 MIN_YEAR, MAX_YEAR = 1990, 2100
 
 
-def iso(d: date | None) -> str | None:
-    return d.isoformat() if d else None
-
-
 def days_in_month(year: int, month: int) -> int:
     return calendar.monthrange(year, month)[1]
 
@@ -130,7 +126,7 @@ def parse_flexible(text: object, order: DateOrder | None = None) -> ParsedDate:
             raise DateParseError(f"'{s}' is not a real calendar date.")
         return ParsedDate(s, v, "YYYY-MM-DD")
 
-    m = _D_MON_Y.match(s) or None
+    m = _D_MON_Y.match(s)
     if m and m[2].lower() in MONTHS:
         v = _make(int(m[3]), MONTHS[m[2].lower()], int(m[1]))
         if not v:

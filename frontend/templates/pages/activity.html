@@ -5,7 +5,7 @@
 {{ m.page_header('Activity', 'Every change to this budget, newest first: who did it and when.') }}
 {% if entries %}
 <section class="card">
-  <p class="small muted">Imports can be undone from <a href="{{ url_for('imports.start') }}">Import history</a>.</p>
+  {% if actor.can('import') %}<p class="small muted">Imports can be undone from <a href="{{ url_for('imports.start') }}">Import history</a>.</p>{% endif %}
   <div class="table-wrap">
   <table class="data responsive">
     <caption class="sr-only">Audit log</caption>

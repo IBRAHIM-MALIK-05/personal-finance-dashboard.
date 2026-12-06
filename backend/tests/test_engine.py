@@ -621,3 +621,69 @@ def test_real_and_legacy_merchants_categorise(text, category):
 def test_short_brand_patterns_only_match_whole_words(text):
     cat, rule, _ = categorise(text, "", RULES)
     assert rule is None or rule.pattern not in ("pso", "jazz", "shell", "apple"), (text, rule)
+
+
+def test_chart_ticks_zero_horizon_and_escaping():
+    assert compact_pkr(150_000) == "Rs 1.5k"
+    assert compact_pkr(200_000) == "Rs 2k"
+    assert compact_pkr(250_000) == "Rs 2.5k"
+    assert compact_pkr(-40) == "Rs 0"
+    assert compact_pkr(99_990_000) == "Rs 1M"
+
+    # Zero-balance chart avoids "-Rs 0" ticks and horizon_days=0 does not crash
+    flat = build_forecast(opening_balance=0, opening_date=date(2026, 11, 1), txns=[], bills=[],
+                          as_of=AS_OF, horizon_days=0)
+    assert flat.lowest_point.base == 0
+    svg = cashflow_svg(flat, chart_id='c"x')
+    assert "-Rs 0" not in svg and 'id="c&quot;x-t"' in svg
+    payload = chart_points_json(build_forecast(
+        opening_balance=100_000, opening_date=date(2026, 11, 1), txns=[],
+        bills=[RecurringBill(1, "</script><img src=x>", "X", "utilities", -10_000, "monthly", date(2026, 11, 20))],
+        as_of=AS_OF, horizon_days=10,
+    ))
+    assert "</script>" not in payload and "\\u003c/script\\u003e" in payload
+
+
+def test_urdu_payee_zwnj_nested_tags_and_csv_safe():
+    from app.engine.categories import normalise_payee
+    assert normalise_payee("کریانہ سٹور") == "کریانہ سٹور"
+    assert sanitize_text("می\u200cرا 😀\u200d💻").value == "می\u200cرا 😀\u200d💻"
+    assert sanitize_text("<im<script></script>g src=x>Safe").value == "Safe"
+    assert csv_safe("\n=CMD()") == "'\n=CMD()"
+
+
+def test_reverse_chronological_refund_and_invalid_row_date_override():
+    # Newest-first CSV: refund appears above the original purchase
+    csv_text = "Date,Description,Amount\n2026-11-12,REFUND - Mega Mart,-500\n2026-11-10,Mega Mart,2500\n"
+    a = I.analyse(csv_text, I.Settings(sign="positive_is_out"), [], RULES, AS_OF)
+    assert a.rows[0].kind == "refund" and a.rows[0].refund_of_row == 3 and a.rows[0].category_id == "groceries"
+
+    # Invalid ISO override in row_dates yields a row error rather than crashing
+    bad = I.analyse("Date,Description,Amount\n01/02/2026,Mega Mart,500\n",
+                    I.Settings(sign="positive_is_out", row_dates={2: "not-iso"}), [], RULES, AS_OF)
+    assert bad.rows[0].status == "error"
+
+
+def test_scenarios_and_budgets_edge_cases():
+    from app.engine.budgets import monthly_totals
+    assert "One-off Bonus" in SC.describe(Adjustment("one_off", amount=50_000, label="Bonus"), {})
+    assert "New monthly Fee" in SC.describe(Adjustment("add_recurring", amount=-10_000, label="Fee"), {})
+
+    # What-if recurring item starting on as_of is tagged what-if, not overdue
+    base = _fc()
+    alt = SC.run(opening_balance=5_000_000, opening_date=date(2026, 9, 1), txns=[], bills=[],
+                 as_of=AS_OF, horizon_days=10, assumptions=base.assumption_set,
+                 adjustments=[Adjustment("add_recurring", amount=-100_000, on=AS_OF, label="New bill")])
+    assert any(e.source == "what-if" for e in alt.events)
+
+    # monthly_totals excludes transfer income; variance_table clamps net-refund historical months
+    txns = [
+        Txn(1, date(2026, 10, 5), 500_000, "Bank", category_id="other_income", kind="transfer"),
+        Txn(2, date(2026, 10, 6), 200_000, "Refund", category_id="dining", kind="refund"),
+        Txn(3, date(2026, 11, 5), 100_000, "Cafe", category_id="dining"),
+    ]
+    # Note: Cafe outflow is negative
+    txns[2] = Txn(3, date(2026, 11, 5), -100_000, "Cafe", category_id="dining")
+    assert monthly_totals(txns, AS_OF, months=2)[0]["income"] == 0
+    v_rows = {r.category_id: r for r in variance_table(txns, AS_OF)}
+    assert v_rows["dining"].typical == 0 and v_rows["dining"].pct is None

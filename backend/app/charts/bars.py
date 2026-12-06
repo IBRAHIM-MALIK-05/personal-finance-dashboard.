@@ -31,23 +31,25 @@ def budget_bar_svg(s: BudgetStatus, bar_id: str) -> str:
     def x(v: int) -> float:
         return BW * min(max(v / limit, 0.0), 1.0) if limit > 0 else (BW if v > 0 else 0.0)
 
+    pct_label = max(s.pct_used, 0)
     left = (f"over by {format_pkr(spent - limit)}" if over
             else f"{format_pkr(limit - spent)} left")
     beyond = f", {format_pkr(projected - limit)} over the limit" if projected > limit and not over else ""
     sentence = (f"{s.category_name}: spent {format_pkr(spent)} of {format_pkr(limit)} "
-                f"({s.pct_used}%), {left}. Forecast for the month {format_pkr(projected)}{beyond}. "
+                f"({pct_label}%), {left}. Forecast for the month {format_pkr(projected)}{beyond}. "
                 f"{s.status_text}.")
+    bid = esc(bar_id)
     parts = [
         f'<svg class="bar" viewBox="0 0 {BW} {BH}" preserveAspectRatio="none" role="img" aria-label="{esc(sentence)}">',
         f'<rect class="track" x="0" y="0" width="{BW}" height="{BH}" rx="3"/>',
     ]
     if over:
         parts += [
-            f'<defs><pattern id="{bar_id}-over" width="6" height="6" patternUnits="userSpaceOnUse" '
+            f'<defs><pattern id="{bid}-over" width="6" height="6" patternUnits="userSpaceOnUse" '
             f'patternTransform="rotate(45)"><rect width="6" height="6" class="over-bg"/>'
             f'<line x1="0" y1="0" x2="0" y2="6" class="over-line"/></pattern></defs>',
             f'<rect class="fill status-over" x="0" y="0" width="{BW}" height="{BH}" rx="3"/>',
-            f'<rect class="overflow" x="0" y="0" width="{BW}" height="{BH}" rx="3" fill="url(#{bar_id}-over)"/>',
+            f'<rect class="overflow" x="0" y="0" width="{BW}" height="{BH}" rx="3" fill="url(#{bid}-over)"/>',
         ]
     else:
         if projected > spent and x(projected) > x(spent):
@@ -71,8 +73,9 @@ def variance_svg(rows: list[VarianceRow], chart_id: str = "var") -> str:
     top = max(0, max(max(r.this_month, r.typical) for r in rows)) or 100
     _, hi, ticks = nice_domain(0, top, 4)
     x = LinearScale(0, hi, 0, iw)
-    out = [f'<svg class="chart variance" viewBox="0 0 {w} {h}" role="img" aria-labelledby="{chart_id}-t">'
-           f'<title id="{chart_id}-t">Spending this month so far compared with a typical month, by category</title>'
+    cid = esc(chart_id)
+    out = [f'<svg class="chart variance" viewBox="0 0 {w} {h}" role="img" aria-labelledby="{cid}-t">'
+           f'<title id="{cid}-t">Spending this month so far compared with a typical month, by category</title>'
            f'<g transform="translate({label_w},8)">']
     for t in ticks:
         out.append(f'<line class="grid" x1="{x(t):.1f}" x2="{x(t):.1f}" y1="0" y2="{row_h * len(rows)}"/>')

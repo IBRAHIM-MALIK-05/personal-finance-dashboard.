@@ -17,6 +17,7 @@ The HTML templates, CSS and JavaScript live in ``frontend/``.
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from flask import Flask
@@ -29,6 +30,9 @@ from .database.migrations import migrate
 from .errors import register_error_handlers
 from .routes import register_blueprints
 from .template_helpers import register_template_helpers
+
+
+_URL_CRED = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@")
 
 
 def create_app(overrides: dict | None = None) -> Flask:
@@ -62,7 +66,7 @@ def create_app(overrides: dict | None = None) -> Flask:
             S.seed_database(db, app.config["AS_OF"] or date.today())
         app.extensions["schema_changes"] = migrate(db)
     except Exception as exc:  # the app still starts and explains the problem on screen
-        app.extensions["db_error"] = f"{type(exc).__name__}: {exc}"
+        app.extensions["db_error"] = _URL_CRED.sub(r"\1[redacted]@", f"{type(exc).__name__}: {exc}")
 
     register_template_helpers(app)
     register_request_hooks(app)

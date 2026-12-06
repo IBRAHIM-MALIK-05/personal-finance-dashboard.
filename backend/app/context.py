@@ -62,7 +62,6 @@ def register_request_hooks(app: Flask) -> None:
                 g.actor = S.make_actor(conn, profile_id, session.get("workspace_id"))
                 if g.actor:
                     g.prefs = S.get_prefs(conn, profile_id, g.actor.role)
-                    g.workspaces = S.accessible_workspaces(conn, profile_id)
                     g.storage_off = storage_failure_simulated() or S.get_meta(conn, STORAGE_SWITCH) == "1"
 
         if g.actor is None and profile_id:

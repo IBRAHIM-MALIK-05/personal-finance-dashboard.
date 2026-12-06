@@ -86,7 +86,7 @@
         <p class="date-title">{{ o.bill.name }}</p>
         <p class="date-meta">
           {% if o.status == 'overdue' %}<span class="text-over">Was due {{ o.due|human }}, not seen yet</span>
-          {% elif o.status == 'suggested' %}Due {{ o.due|human }} · may already be paid. <a href="{{ url_for('bills.index') }}#suggested">Confirm</a>
+          {% elif o.status == 'suggested' %}Due {{ o.due|human }} · may already be paid.{% if actor.can('edit') %} <a href="{{ url_for('bills.index') }}#suggested">Confirm</a>{% endif %}
           {% else %}Due {{ o.due|human }}{% endif %}
         </p>
       </div>

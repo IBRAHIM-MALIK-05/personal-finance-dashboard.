@@ -54,9 +54,12 @@
     var byPointer = false;
     select.addEventListener("pointerdown", function () { byPointer = true; });
     select.addEventListener("keydown", function () { byPointer = false; });
+    select.addEventListener("blur", function () { byPointer = false; });
     select.addEventListener("change", function () {
+      var pointerTriggered = byPointer;
+      byPointer = false;
       form.classList.toggle("dirty", select.value !== original);
-      if (byPointer && select.value !== original) {
+      if (pointerTriggered && select.value !== original) {
         form.classList.add("saving");
         if (form.requestSubmit) form.requestSubmit(); else form.submit();
       }

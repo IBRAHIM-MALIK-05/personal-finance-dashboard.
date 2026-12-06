@@ -2347,3 +2347,185 @@ def test_help_badge_definitions_are_separated(client):
     for word in ("Calculated only", "An estimate about the future", "Part history", "A number you chose"):
         assert re.search(r"</span> — " + word, page), word
     assert "Synthetic demo data · Not bank-connected or financial advice" in client.get("/").get_data(as_text=True)
+
+
+def test_coach_summary_privacy_and_no_forbidden_links(client, db):
+    bilal = actor(db, BILAL)
+    # Create a suggested match on Bilal's household budget (due today, unlinked txn with same payee/amount)
+    S.add_bill(db, bilal, {"name": "Club Fee", "payee": "City Club", "amount": "1500", "direction": "out",
+                           "cadence": "monthly", "anchor_date": AS_OF.isoformat(), "category_id": "subscriptions",
+                           "tolerance_pct": "10"})
+    S.add_transaction(db, bilal, {"posted_on": AS_OF.isoformat(), "amount": "1500", "direction": "out",
+                                  "payee": "City Club", "category_id": "subscriptions"}, AS_OF)
+    login(client, COACH)  # Coach Sara defaults to summary-only on household
+    bills_page = client.get("/bills").get_data(as_text=True)
+    assert "Payments that look like a bill" not in bills_page
+    assert "looks paid by" not in bills_page
+    dash_page = client.get("/").get_data(as_text=True)
+    assert "#suggested" not in dash_page
+    history_page = client.get("/history").get_data(as_text=True)
+    assert 'href="/import"' not in history_page
+
+    # Full-access coach can view an import batch result without a broken "Back to import" link
+    batch = import_csv(db, bilal)
+    S.set_sharing(db, bilal, "full")
+    batch_page = client.get(f"/import/batch/{batch}").get_data(as_text=True)
+    assert 'href="/import"' not in batch_page
+    assert "Back to transactions" in batch_page
+
+
+def test_service_read_guards_for_summary_coach(db):
+    bilal = actor(db, BILAL)
+    batch = import_csv(db, bilal)
+    with db.read() as c:
+        txn_id = c.execute(select(T.transactions.c.id).where(T.transactions.c.workspace_id == 2)).scalar()
+    coach = actor(db, COACH)
+    assert coach.scope == "summary"
+    with db.read() as c:
+        with pytest.raises(S.Forbidden):
+            S.get_txn_row(c, coach, txn_id)
+        with pytest.raises(S.Forbidden):
+            S.similar_transactions(c, coach, {"id": txn_id, "payee": "Mega Mart"})
+        with pytest.raises(S.Forbidden):
+            S.list_batches(c, coach)
+        with pytest.raises(S.Forbidden):
+            S.get_batch(c, coach, batch)
+        with pytest.raises(S.Forbidden):
+            S.analyse_draft(c, coach, {"content": CSV, "settings_json": "{}"}, AS_OF)
+
+
+def test_optimistic_locks_on_delete_validation_retry_and_budget(client, db):
+    bilal = actor(db, BILAL)
+    sana = actor(db, SANA)
+    with db.read() as c:
+        txn = dict(c.execute(select(T.transactions).where(T.transactions.c.workspace_id == 2)).first()._mapping)
+        bill = dict(c.execute(select(T.recurring_bills).where(T.recurring_bills.c.workspace_id == 2)).first()._mapping)
+    # Concurrent edit before delete_transaction raises EditConflict
+    S.update_transaction(db, sana, txn["id"], {
+        "posted_on": txn["posted_on"].isoformat(), "amount": "777", "direction": "out",
+        "payee": txn["payee"], "category_id": txn["category_id"],
+    }, txn["version"], AS_OF)
+    with pytest.raises(S.EditConflict):
+        S.delete_transaction(db, bilal, txn["id"], txn["version"])
+
+    # ValidationFailed on edit preserves submitted version so fixing typo still triggers 409
+    login(client, BILAL)
+    r_bad = client.post(f"/bills/{bill['id']}/edit", data={
+        "name": "", "payee": bill["payee"], "amount": "100", "direction": "out",
+        "cadence": bill["cadence"], "anchor_date": bill["anchor_date"].isoformat(),
+        "category_id": bill["category_id"], "tolerance_pct": "10", "version": str(bill["version"]),
+    })
+    assert r_bad.status_code == 400
+    S.set_bill_active(db, sana, bill["id"], False, bill["version"])
+    ver_on_form = int(re.search(rb'name="version" value="(\d+)"', r_bad.data).group(1))
+    assert ver_on_form == bill["version"]
+    r_retry = client.post(f"/bills/{bill['id']}/edit", data={
+        "name": "Fixed Name", "payee": bill["payee"], "amount": "100", "direction": "out",
+        "cadence": bill["cadence"], "anchor_date": bill["anchor_date"].isoformat(),
+        "category_id": bill["category_id"], "tolerance_pct": "10", "version": str(ver_on_form),
+    })
+    assert r_retry.status_code == 409
+
+    # Stale "add budget" form (form="new", no version) for an existing category returns 409; uncategorised rejected
+    with pytest.raises(S.ValidationFailed):
+        S.set_budget(db, bilal, "uncategorised", "5000", None)
+    r_dup_budget = client.post("/budgets", data={
+        "form": "new", "category_id": "groceries", "monthly_limit": "5000",
+    })
+    assert r_dup_budget.status_code == 409
+
+
+def test_import_fatal_keeps_batch_history_and_safe_referrer(client, db):
+    from app.routes.helpers import safe_next
+    assert safe_next("/\\evil.com", "/") == "/"
+    signup(client, opening_date=EARLY)
+    draft = _one_row_import(client, "2026-11-03,Corner Shop,500\n")
+    client.post(f"/import/{draft}/commit")
+    r_bad = client.post("/import", data={"file": (io.BytesIO(b""), "empty.csv")}, content_type="multipart/form-data")
+    assert r_bad.status_code == 422
+    page = r_bad.get_data(as_text=True)
+    assert "empty.csv" in page
+    assert "No imports yet." not in page
+
+    # Cross-origin Referer is ignored on 503 StorageError page
+    client.post("/settings/storage", data={"simulate": "1"})
+    r_503 = client.post("/transactions/new", data={
+        "posted_on": AS_OF.isoformat(), "amount": "100", "payee": "Shop", "direction": "out",
+    }, headers={"Referer": "https://evil.example/phish"})
+    assert r_503.status_code == 503
+    assert "https://evil.example" not in r_503.get_data(as_text=True)
+    # Turning storage simulation off also clears DB meta flag
+    S.set_meta(db, "simulate_storage_failure", "1")
+    client.post("/settings/storage", data={"simulate": "0"})
+    with db.read() as c:
+        assert S.get_meta(c, "simulate_storage_failure") == "0"
+
+
+def test_snapshot_goal_scoping_delete_shared_ws_and_whatif_edges(client, db):
+    from sqlalchemy import insert
+    signup(client, email="shared1@example.com")
+    with db.read() as c:
+        p1 = c.execute(select(T.profiles.c.id).where(T.profiles.c.email == "shared1@example.com")).scalar_one()
+        w1 = c.execute(select(T.memberships.c.workspace_id).where(T.memberships.c.profile_id == p1)).scalar_one()
+    a1 = actor(db, p1, w1)
+    S.add_goal(db, a1, {"name": "Laptop", "target": "50000", "deadline": "2027-06-01", "monthly_plan": "5000"}, AS_OF)
+    with db.read() as c:
+        g1 = c.execute(select(T.goals.c.id).where(T.goals.c.workspace_id == w1)).scalar_one()
+    S.contribute(db, a1, g1, {"amount": "10000"}, AS_OF)
+    # Snapshot for Ayesha (ws 1) only sees ws 1 goals
+    ayesha = actor(db, AYESHA)
+    with db.read() as c:
+        snap = S.load_snapshot(c, ayesha)
+    assert all(g.id != g1 for g in snap.goals)
+
+    # What-if uses tomorrow as min date and shows empty message when no outgoing bills exist
+    wi_page = client.get("/whatif").get_data(as_text=True)
+    assert f'min="{(AS_OF.replace(day=16)).isoformat()}"' in wi_page
+    assert "No active outgoing recurring bills to cancel" in wi_page
+
+    # Oversized password rejected cleanly without slow hashing
+    with db.read() as c:
+        assert S.authenticate(c, "shared1@example.com", "x" * 2000) is None
+
+    # Shared workspace is NOT soft-deleted when one member deletes their account
+    client.post("/logout")
+    signup(client, name="Second Member", email="shared2@example.com")
+    with db.read() as c:
+        p2 = c.execute(select(T.profiles.c.id).where(T.profiles.c.email == "shared2@example.com")).scalar_one()
+    with db.engine.begin() as c:
+        c.execute(insert(T.memberships).values(profile_id=p2, workspace_id=w1, permission="edit"))
+    S.delete_account(db, a1, PASSWORD, "DELETE")
+    with db.read() as c:
+        assert not c.execute(select(T.workspaces.c.is_deleted).where(T.workspaces.c.id == w1)).scalar_one()
+        assert S.authenticate(c, "shared1@example.com", PASSWORD) is None
+
+
+def test_unknown_schema_version_is_refused(tmp_path):
+    from sqlalchemy import create_engine, text
+    from app.database import Database
+    url = f"sqlite:///{(tmp_path / 'future.db').as_posix()}"
+    Database(url).create_all()
+    S.seed_database(Database(url), AS_OF)
+    with create_engine(url).begin() as c:
+        c.execute(text("UPDATE meta SET value = '99' WHERE key = 'schema_version'"))
+    app = create_app({"DATABASE_URL": url, "AS_OF": AS_OF, "SECRET_KEY": "x"})
+    assert "schema 99" in app.extensions["db_error"] and "--reset" in app.extensions["db_error"]
+
+
+def test_migrate_adds_missing_system_rules(db):
+    from sqlalchemy import delete
+    from app.database.migrations import migrate
+    from app.engine.categories import SYSTEM_RULES
+    with db.engine.begin() as c:
+        c.execute(delete(T.rules).where(
+            T.rules.c.workspace_id == 1,
+            T.rules.c.source == "system",
+            T.rules.c.pattern.in_(("zong", "foodpanda")),
+        ))
+    report = migrate(db)
+    assert any("new built-in categorisation rule" in line for line in report)
+    with db.read() as c:
+        patterns = set(c.execute(select(T.rules.c.pattern).where(
+            T.rules.c.workspace_id == 1, T.rules.c.source == "system")).scalars())
+    assert {p for p, _ in SYSTEM_RULES} <= patterns
+    assert migrate(db) == []

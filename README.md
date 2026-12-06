@@ -36,7 +36,6 @@ backend/                     Python (Flask)
 │                            setup_mysql.sql (create the database and app user, run once)
 │                            account_admin.sql (soft-deleted accounts: views, restore / purge;
 │                            the app installs it itself)
-├─ scripts/                  generate_data.py (sample data files)
 └─ tests/
 
 frontend/                    what the browser gets
@@ -115,10 +114,7 @@ The first page is **Log in**. New people click **Create an account**. To look ar
 | Coach Sara | Financial coach | Read-only, only what the household shares; leave notes |
 
 When the app starts on an existing database it adds any new optional columns automatically (no data is touched),
-so upgrading usually needs no reset. A database from the first version (text ids such as `'ayesha'`) is converted
-to the current schema on start-up, keeping every account and transaction: the demo profiles become ids 1-4 and real
-accounts are numbered from 5 (see `backend/app/database/upgrade_v1.py`). If the conversion fails it is undone and
-the old tables are put back.
+so upgrading usually needs no reset.
 
 Demo profiles need no password and only ever see the demo budgets. Real accounts are never listed there, cannot be
 opened without their password, and are never touched by a demo reset. Permissions are checked on the server for
@@ -173,15 +169,6 @@ py -3 -B -m pytest -p no:cacheprovider
 | `tests/test_engine.py` | calculations with no database: money, dates, forecast, budgets, goals, what-if, CSV analysis, charts |
 | `tests/test_app.py` | the app end to end on a throw-away SQLite file: pages, roles, accounts, soft delete, acceptance cases |
 | `tests/test_mysql.py` | the critical paths on MySQL; runs only when `TEST_DATABASE_URL` is set in `backend/.env` |
-
-## Sample data
-
-Run from `backend/`:
-
-```
-python scripts/generate_data.py --out generated-data     # sample data files
-py -3 scripts\generate_data.py --out generated-data    # Windows, if `python` is not recognized
-```
 
 ## Known limitations
 

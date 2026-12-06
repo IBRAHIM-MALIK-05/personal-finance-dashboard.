@@ -4,6 +4,8 @@ The draft being edited lives in the session; saved scenarios live in the databas
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 
 from .. import services as S
@@ -66,6 +68,7 @@ def index():
     return render_template("pages/whatif.html", v=v, alt=alt, delta=delta, chart=chart, saved=saved,
                            adjs=[(i, SC.describe(a, bills)) for i, a in enumerate(adjs)],
                            draft=_draft(), horizon=days, categories=list(BUDGETABLE_IDS),
+                           tomorrow=(today() + timedelta(days=1)).isoformat(),
                            chart_data=chart_points_json(v.fc, alt) if chart else "{}")
 
 

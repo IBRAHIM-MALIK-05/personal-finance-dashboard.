@@ -37,7 +37,6 @@ class Snapshot:
     bills: list[RecurringBill]
     budgets: list[Budget]
     goals: list[Goal]
-    rules: list[Rule]
     notes: list[dict] = field(default_factory=list)
 
 
@@ -52,15 +51,16 @@ def load_snapshot(conn: Connection, actor: Actor) -> Snapshot:
         select(T.budgets).where(T.budgets.c.workspace_id == ws_id))]
     saved = dict(conn.execute(
         select(T.goal_contributions.c.goal_id, func.sum(T.goal_contributions.c.amount))
+        .join(T.goals, T.goals.c.id == T.goal_contributions.c.goal_id)
+        .where(T.goals.c.workspace_id == ws_id)
         .group_by(T.goal_contributions.c.goal_id)).all())
     goals = [Goal(r.id, r.name, r.target, r.deadline, r.monthly_plan, int(saved.get(r.id) or 0), r.version)
              for r in conn.execute(select(T.goals).where(T.goals.c.workspace_id == ws_id).order_by(T.goals.c.deadline))]
-    rules = load_rules(conn, ws_id)
     notes = [dict(r._mapping) for r in conn.execute(
         select(T.coach_notes, T.profiles.c.display_name)
         .join(T.profiles, T.profiles.c.id == T.coach_notes.c.coach_id)
         .where(T.coach_notes.c.workspace_id == ws_id).order_by(T.coach_notes.c.created_at.desc()))]
-    return Snapshot(ws, txns, bills, budgets, goals, rules, notes)
+    return Snapshot(ws, txns, bills, budgets, goals, notes)
 
 
 def load_rules(conn: Connection, ws_id: int) -> list[Rule]:
@@ -81,6 +81,7 @@ class TxnPage:
 
 
 def get_txn_row(conn: Connection, actor: Actor, txn_id: int) -> dict:
+    require(actor, "view_details")
     r = conn.execute(select(T.transactions).where(
         T.transactions.c.id == txn_id, T.transactions.c.workspace_id == actor.workspace_id)).first()
     if r is None:
@@ -126,7 +127,7 @@ def add_transaction(db: Database, actor: Actor, form: dict, today: date) -> int:
     require(actor, "edit")
     res = validate_transaction(form, today)
     if not res.ok:
-        raise ValidationFailed(res.errors, form)
+        raise ValidationFailed(res.errors)
     v = res.values
     with db.write() as conn:
         source = "user"
@@ -148,7 +149,7 @@ def update_transaction(db: Database, actor: Actor, txn_id: int, form: dict, vers
     require(actor, "edit")
     res = validate_transaction(form, today)
     if not res.ok:
-        raise ValidationFailed(res.errors, form)
+        raise ValidationFailed(res.errors)
     v = res.values
     with db.write() as conn:
         source = "user"
@@ -178,15 +179,22 @@ def delete_transaction(db: Database, actor: Actor, txn_id: int, version: int) ->
     require(actor, "edit")
     with db.write() as conn:
         row = get_txn_row(conn, actor, txn_id)
-        if row["version"] != version:
-            raise EditConflict("transactions", txn_id, row, {"delete": True})
-        conn.execute(delete(T.transactions).where(T.transactions.c.id == txn_id))
+        res = conn.execute(delete(T.transactions).where(
+            T.transactions.c.id == txn_id,
+            T.transactions.c.workspace_id == actor.workspace_id,
+            T.transactions.c.version == version,
+        ))
+        if res.rowcount == 0:
+            cur = conn.execute(select(T.transactions).where(
+                T.transactions.c.id == txn_id, T.transactions.c.workspace_id == actor.workspace_id)).first()
+            raise EditConflict("transactions", txn_id, dict(cur._mapping) if cur else None, {"delete": True})
         audit(conn, actor, "transaction.delete", f"Deleted {row['payee']} {format_pkr(row['amount'])} ({row['posted_on']})")
 
 
 def similar_transactions(conn: Connection, actor: Actor, txn: dict) -> list[int]:
     """Other transactions from the same payee whose category was set by a rule
     (never ones the person chose by hand)."""
+    require(actor, "view_details")
     return [r.id for r in _similar_rows(conn, actor, txn)]
 
 
@@ -197,10 +205,11 @@ def _similar_rows(conn: Connection, actor: Actor, txn: dict) -> list:
     if not key:
         return []
     rows = conn.execute(select(T.transactions.c.id, T.transactions.c.payee, T.transactions.c.amount,
-                               T.transactions.c.category_source)
+                               T.transactions.c.category_id, T.transactions.c.category_source)
                         .where(T.transactions.c.workspace_id == actor.workspace_id,
-                               T.transactions.c.id != txn["id"])).all()
-    return [r for r in rows if normalise_payee(r.payee) == key and r.category_source != "user"]
+                               T.transactions.c.id != txn["id"],
+                               T.transactions.c.category_source != "user")).all()
+    return [r for r in rows if normalise_payee(r.payee) == key]
 
 
 def recategorise(db: Database, actor: Actor, txn_id: int, category_id: str, version: int,
@@ -231,6 +240,8 @@ def recategorise(db: Database, actor: Actor, txn_id: int, category_id: str, vers
                                                     category_id=category_id, priority=10, source="user",
                                                     created_at=now()))
             for r in _similar_rows(conn, actor, row):  # each keeps its own sign, so its own kind
+                if r.category_id == category_id and r.category_source == "rule":
+                    continue
                 conn.execute(update(T.transactions).where(T.transactions.c.id == r.id).values(
                     category_id=category_id, category_source="rule", kind=kind_for(category_id, r.amount),
                     updated_at=now(), version=T.transactions.c.version + 1))
@@ -268,12 +279,12 @@ def _bill_values(form: dict) -> dict:
         tol = int(form.get("tolerance_pct", 10))
         if not 0 <= tol <= 100:
             raise ValueError
-    except ValueError:
+    except (ValueError, TypeError):
         errors["tolerance_pct"] = "Variation must be a whole number between 0 and 100."
         tol = 10
     direction = form.get("direction", "out")
     if errors:
-        raise ValidationFailed(errors, form)
+        raise ValidationFailed(errors)
     return {"name": name, "payee": payee, "amount": amount if direction == "in" else -amount,
             "cadence": cadence, "anchor_date": anchor, "category_id": cat, "tolerance_pct": tol}
 

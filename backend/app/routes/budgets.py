@@ -36,9 +36,11 @@ def _render(new_errors: dict | None = None, new_values: dict | None = None, stat
 @bp.post("/budgets")
 def save():
     category = request.form.get("category_id", "")
+    version = request.form.get("version", type=int)
+    if request.form.get("form") == "new" and version is None:
+        version = -1  # reject with 409 if another editor just created this category's budget
     try:
-        S.set_budget(get_db(), g.actor, category, request.form.get("monthly_limit", ""),
-                     request.form.get("version", type=int))
+        S.set_budget(get_db(), g.actor, category, request.form.get("monthly_limit", ""), version)
         name = CATEGORIES[category].name if category in CATEGORIES else "Budget"
         flash(f"{name} budget saved.", "success")
     except S.ValidationFailed as e:

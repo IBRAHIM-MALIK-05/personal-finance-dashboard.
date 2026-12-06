@@ -13,7 +13,7 @@
     {% if q %}<a class="button ghost" href="{{ url_for('bills.index') }}">Clear</a>{% endif %}</div>
 </form>
 
-{% if v.suggested %}
+{% if v.suggested and actor.can('view_details') %}
 <section class="card" id="suggested" aria-labelledby="sug-h">
   <div class="card-header"><div><h2 id="sug-h">Payments that look like a bill <span class="count-pill">{{ v.suggested|length }}</span></h2>
     <p>These match a bill’s payee and amount, but nothing links them yet. Until you confirm, the forecast still expects the bill.</p></div></div>

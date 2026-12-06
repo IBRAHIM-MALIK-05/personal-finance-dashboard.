@@ -13,7 +13,7 @@
 .wordmark span { display: block; font-family: var(--font); font-weight: 400; font-size: .78rem; color: var(--muted); }
 
 /* ------------------------------------------------------ getting started */
-.checklist { list-style: none; margin: 0; padding: 0; counter-reset: none; }
+.checklist { list-style: none; margin: 0; padding: 0; }
 .checklist li { display: flex; align-items: center; gap: .9rem; padding: .8rem 0; border-top: 1px solid var(--border); }
 .checklist li:first-child { border-top: 0; padding-top: .25rem; }
 .checklist .step-num {
@@ -42,14 +42,13 @@
   padding: .95rem 1.25rem; border: 0; background: none; text-align: start;
   color: var(--text); font: inherit; cursor: pointer;
 }
-.profile-card::after { content: "Open \2192"; font-size: .82rem; font-weight: 500; color: var(--accent); opacity: 0; transition: opacity .12s; }
+.profile-card::after { content: "Open \2192"; grid-column: 4; grid-row: 1 / span 2; font-size: .82rem; font-weight: 500; color: var(--accent); opacity: 0; transition: opacity .12s; }
 .profile-card:hover { background: var(--surface-2); }
 .profile-card:hover::after, .profile-card:focus-visible::after { opacity: 1; }
 .profile-card .avatar { width: 40px; height: 40px; font-size: .85rem; grid-row: span 2; }
 .profile-name { font-weight: 600; font-size: .98rem; }
 .profile-role { color: var(--muted); font-size: .82rem; grid-column: 2; }
 .profile-blurb { color: var(--text-2); font-size: .875rem; grid-column: 3; grid-row: 1 / span 2; }
-.profile-card::after { grid-column: 4; grid-row: 1 / span 2; }
 @media (max-width: 640px) {
   .profile-card { grid-template-columns: 40px minmax(0, 1fr); }
   .profile-blurb { grid-column: 2; grid-row: auto; }
@@ -59,10 +58,9 @@
 /* -------------------------------------------------------------- dashboard */
 /* One plain sentence under the title, not a banner */
 .health { display: grid; grid-template-columns: auto minmax(0, max-content) auto; align-items: baseline; justify-content: start; gap: .15rem .55rem; margin: -.9rem 0 1.5rem; }
-.health-icon { align-self: center; }
+.health-icon { display: grid; place-items: center; flex: none; align-self: center; }
 @media (max-width: 640px) { .health { grid-template-columns: auto minmax(0, 1fr); } .health a { grid-column: 2; } }
 .health p { margin: 0; font-weight: 500; }
-.health-icon { display: grid; place-items: center; flex: none; }
 .health-icon .icon { width: 18px; height: 18px; }
 .health-ok .health-icon { color: var(--ok); }
 .health-watch .health-icon { color: var(--watch); }
@@ -182,19 +180,19 @@
   position: sticky; bottom: 0; z-index: 5; margin-top: 1.25rem; padding: .9rem 1.25rem;
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
 }
-@media (max-width: 860px) { .commit-bar { bottom: 64px; } }
+@media (max-width: 860px) { .commit-bar { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } }
 .decide-only { display: contents; }
 
 /* -------------------------------------------------------------- settings */
-.settings-section h2 { display: flex; align-items: center; gap: .5rem; }
-.settings-section h2 .icon { color: var(--muted); width: 18px; height: 18px; }
+.settings-section h2, .settings-section .summary-heading { display: flex; align-items: center; gap: .5rem; }
+.settings-section h2 .icon, .settings-section .summary-heading .icon { color: var(--muted); width: 18px; height: 18px; }
 .danger-zone { border-color: color-mix(in srgb, var(--over) 40%, var(--border)); }
 /* Testing & error recovery: a closed disclosure at the bottom of Settings */
 .testing > summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; cursor: pointer; list-style: none; }
 .testing > summary::-webkit-details-marker { display: none; }
-.testing > summary h2 { margin: 0; font-size: 1rem; }
-.testing > summary h2::after { content: "Show"; margin-inline-start: .6rem; font-family: var(--font); font-size: .78rem; font-weight: 500; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-.testing[open] > summary h2::after { content: "Hide"; }
+.testing > summary .summary-heading { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text); line-height: 1.25; }
+.testing > summary .summary-heading::after { content: "Show"; margin-inline-start: .6rem; font-family: var(--font); font-size: .78rem; font-weight: 500; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.testing[open] > summary .summary-heading::after { content: "Hide"; }
 .testing[open] > summary { margin-bottom: .75rem; }
 
 /* ------------------------------------------------------------ transactions */
@@ -224,7 +222,6 @@
   table.responsive td::before { content: attr(data-label); font-weight: 500; color: var(--muted); text-align: start; font-size: .8rem; }
   table.responsive td:is([data-label="Category"], [data-label="Payee"], [data-label="Name"]) { display: block; text-align: start; }
   table.responsive td:is([data-label="Category"], [data-label="Payee"], [data-label="Name"])::before { display: block; margin-bottom: .2rem; }
-  table.responsive td[data-label="Payee"] .tag { margin-inline-start: .35rem; }
   table.responsive td .cell-group { display: block; text-align: end; }
   table.responsive td[data-label="Actions"] { align-items: center; }
   .cat-form { flex-wrap: wrap; }
