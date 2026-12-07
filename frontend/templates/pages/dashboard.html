@@ -144,6 +144,22 @@
       <a class="card-link" href="{{ url_for('forecast.index') }}">Full forecast{{ ic.icon('arrow', 16) }}</a>
     </div>
     {{ m.chart_block(chart, chart_data, 'dash', 'Account balance, actual then forecast') }}
+    <details class="mt-1 explain">
+      <summary>{{ ic.icon('chevron', 16, 2.2) }}Show the chart as a table</summary>
+      <div class="mt-1 table-wrap">
+      <table class="data">
+        <caption>Balance forecast by day (weekly rows plus every day with a scheduled item)</caption>
+        <thead><tr><th scope="col">Date</th><th class="num" scope="col">Forecast (typical)</th><th class="num" scope="col">Worst month</th><th class="num" scope="col">Best month</th><th scope="col">Scheduled</th></tr></thead>
+        <tbody>
+        <tr><th scope="row">{{ v.fc.as_of|human }} (as of)</th><td class="num">{{ v.fc.balance_now.display }} {{ m.kind_badge('actual') }}</td><td class="num">—</td><td class="num">—</td><td></td></tr>
+        {% for p in v.fc.points %}{% if loop.index % 7 == 0 or p.events or loop.last %}
+        <tr><th scope="row">{{ p.day|human }}</th><td class="num">{{ p.base|pkr }}</td><td class="num">{{ p.worst|pkr }}</td><td class="num">{{ p.best|pkr }}</td>
+          <td>{% for e in p.events %}{{ e.label }} {{ e.amount|pkr(signed=True) }}{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
+        {% endif %}{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
   </section>
 
   {# ---- 4. Budgets ---- #}

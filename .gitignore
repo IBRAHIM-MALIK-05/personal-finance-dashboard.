@@ -9,5 +9,7 @@ backend/.env
 backend/generated-data/
 backend/instance/
 
-# Course material is kept outside this repository
+# Course material and generated submission bundle
 *.docx
+submission_package/
+moellim_upload/

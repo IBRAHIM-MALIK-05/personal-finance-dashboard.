@@ -2529,3 +2529,10 @@ def test_migrate_adds_missing_system_rules(db):
             T.rules.c.workspace_id == 1, T.rules.c.source == "system")).scalars())
     assert {p for p, _ in SYSTEM_RULES} <= patterns
     assert migrate(db) == []
+
+
+def test_dashboard_chart_has_table_alternative(client):
+    login(client, BILAL)
+    page = client.get("/").get_data(as_text=True)
+    assert "Show the chart as a table" in page
+    assert "Balance forecast by day" in page
